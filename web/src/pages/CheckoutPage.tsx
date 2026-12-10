@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, CreditCard, RefreshCw, Trash2, Wallet } from "lucide-react";
+import { CheckCircle2, CreditCard, RefreshCw, Sparkles, Trash2, Wallet } from "lucide-react";
 import { submitCheckout } from "../api/client";
 import { useTelemetry } from "../api/telemetry";
 import { formatMoney, type OrderReceipt } from "../api/types";
@@ -17,6 +17,7 @@ export function CheckoutPage() {
     cart,
     removeFromCart,
     clearCart,
+    markOwnedGames,
     region,
     insidersCohort,
     wallet,
@@ -30,10 +31,13 @@ export function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const cartTotalCents = useMemo(
+  const cartSubtotalCents = useMemo(
     () => cart.reduce((acc, item) => acc + item.finalPriceCents, 0),
     [cart],
   );
+  const bundleDiscountActive = insidersCohort && cart.length >= 2;
+  const bundleDiscountCents = bundleDiscountActive ? Math.floor(cartSubtotalCents * 0.1) : 0;
+  const cartPayableCents = cartSubtotalCents - bundleDiscountCents;
   const currency = cart[0]?.currencyCode ?? wallet?.currency_code ?? "EUR";
 
   async function runCheckout(gameIdsToSubmit: string[], keyToUse: string, clearAfter: boolean) {
@@ -53,6 +57,7 @@ export function CheckoutPage() {
       );
       setReceipt(res.receipt);
       setLastPurchasedGameIds(gameIdsToSubmit);
+      markOwnedGames(gameIdsToSubmit);
       if (clearAfter) {
         clearCart();
       }
@@ -129,6 +134,7 @@ export function CheckoutPage() {
         <div className="grid grid-cols-2 gap-3 text-xs">
           <button
             type="button"
+            aria-pressed={paymentMethod === "wallet"}
             onClick={() => setPaymentMethod("wallet")}
             className={`flex items-center gap-2 rounded-lg border p-3 text-left ${
               paymentMethod === "wallet"
@@ -140,13 +146,17 @@ export function CheckoutPage() {
             <div>
               <div className="font-semibold">Buyer Wallet</div>
               <div className="font-mono text-[11px]">
-                Balance: {formatMoney(wallet?.balance_cents, wallet?.currency_code ?? "EUR")}
+                Balance:{" "}
+                {wallet
+                  ? formatMoney(wallet.balance_cents, wallet.currency_code ?? "EUR")
+                  : "···"}
               </div>
             </div>
           </button>
 
           <button
             type="button"
+            aria-pressed={paymentMethod === "simulated_card"}
             onClick={() => setPaymentMethod("simulated_card")}
             className={`flex items-center gap-2 rounded-lg border p-3 text-left ${
               paymentMethod === "simulated_card"
@@ -168,27 +178,39 @@ export function CheckoutPage() {
           </div>
         )}
 
-        <div className="flex items-center justify-between border-t border-slate-800 pt-4">
-          <div className="font-mono text-sm">
-            Cart Subtotal:{" "}
-            <strong className="text-white">{formatMoney(cartTotalCents, currency)}</strong>
-          </div>
+        <div className="space-y-2 border-t border-slate-800 pt-4">
+          {bundleDiscountActive && (
+            <div className="flex items-center justify-between font-mono text-xs text-fuchsia-300">
+              <span className="inline-flex items-center gap-1">
+                <Sparkles className="h-3.5 w-3.5" />
+                OpenFeature Insiders 2+ Bundle (-10%)
+              </span>
+              <span>-{formatMoney(bundleDiscountCents, currency)}</span>
+            </div>
+          )}
 
-          <button
-            type="button"
-            data-testid="submit-checkout-button"
-            disabled={submitting || cart.length === 0}
-            onClick={() =>
-              void runCheckout(
-                cart.map((c) => c.id),
-                idempotencyKey,
-                true,
-              )
-            }
-            className="rounded-lg bg-cyan-500 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-40"
-          >
-            {submitting ? "Committing Ledger..." : "Commit Atomic Purchase"}
-          </button>
+          <div className="flex items-center justify-between">
+            <div className="font-mono text-sm">
+              Total Due:{" "}
+              <strong className="text-white">{formatMoney(cartPayableCents, currency)}</strong>
+            </div>
+
+            <button
+              type="button"
+              data-testid="submit-checkout-button"
+              disabled={submitting || cart.length === 0}
+              onClick={() =>
+                void runCheckout(
+                  cart.map((c) => c.id),
+                  idempotencyKey,
+                  true,
+                )
+              }
+              className="rounded-lg bg-cyan-500 px-5 py-2.5 text-sm font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-40"
+            >
+              {submitting ? "Committing Ledger..." : "Commit Atomic Purchase"}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -218,6 +240,30 @@ export function CheckoutPage() {
               >
                 {receipt.idempotent_replay ? "IDEMPOTENT REPLAY (0 EXTRA DEBITS)" : "INITIAL COMMIT"}
               </span>
+            </div>
+
+            <div className="rounded border border-slate-800 bg-slate-950/70 p-3 font-mono">
+              {(receipt.items ?? []).length > 0 && (
+                <ul className="mb-2 space-y-1 border-b border-slate-800 pb-2 text-slate-200">
+                  {(receipt.items ?? []).map((it) => (
+                    <li key={it.game_id} className="flex items-center justify-between">
+                      <span>{it.title}</span>
+                      <span>{formatMoney(it.final_price_cents, receipt.currency_code)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span>
+                  Subtotal: {formatMoney(receipt.subtotal_cents, receipt.currency_code)}
+                  {(receipt.discount_cents ?? 0) > 0 &&
+                    ` · Discount: -${formatMoney(receipt.discount_cents, receipt.currency_code)}`}
+                </span>
+                <span className="text-slate-200">
+                  Settled: <strong>{formatMoney(receipt.total_cents, receipt.currency_code)}</strong>
+                  {receipt.psp_reference ? ` (${receipt.psp_reference})` : ""}
+                </span>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded border border-slate-800 bg-slate-950 font-mono">

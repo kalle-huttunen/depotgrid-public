@@ -113,7 +113,7 @@ func main() {
 	mux := http.NewServeMux()
 	coord.RegisterHandlers(mux)
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-	api.NewRouter(svc, hub, ffClient, resolveWebDistDir()).Register(mux)
+	api.NewRouter(svc, hub, ffClient, resolveWebDistDir(), envOr("DEPOT_OPERATOR_CODE", "local-dev-operator")).Register(mux)
 
 	addr := envOr("HTTP_ADDR", ":8500")
 	srv := &http.Server{

@@ -55,8 +55,8 @@ func runSync(ctx context.Context, args []string) error {
 	return nil
 }
 
-// SyncBuild verifies the Ed25519 manifest signature locally, reuses matching local FastCDC chunks,
-// downloads only changed chunks directly from pre-signed MinIO GET URLs, and swaps files atomically.
+// SyncBuild verifies the Ed25519 manifest signature locally, enforces path confinement inside targetDir,
+// streams local FastCDC chunks from disk, downloads missing chunks into an on-disk staging cache, and swaps files atomically.
 func SyncBuild(
 	ctx context.Context,
 	rpcURL, accountID, gameID, channel, targetDir string,
@@ -94,16 +94,21 @@ func SyncBuild(
 		return SyncStats{}, fmt.Errorf("client manifest signature verification failed: %w", err)
 	}
 
-	// Index existing local installation chunks via FastCDC so unchanged chunks require zero network transfer.
-	localChunks := make(map[string][]byte)
+	// Validate every manifest destination path upfront before touching the filesystem.
+	destPaths := make([]string, len(manifest.Files))
+	for i, fm := range manifest.Files {
+		destPath, pathErr := chunker.ResolveConfinedPath(targetDir, fm.RelativePath)
+		if pathErr != nil {
+			return SyncStats{}, pathErr
+		}
+		destPaths[i] = destPath
+	}
+
+	// Index existing local installation chunk offsets without buffering file bytes in RAM.
+	localLocs := make(map[string]chunker.LocalChunkLocation)
 	if _, statErr := os.Stat(targetDir); statErr == nil {
-		if existing, sliceErr := chunker.SliceDirectory(targetDir); sliceErr == nil {
-			for hash, ch := range existing.UniqueChunks {
-				raw, decErr := chunker.DecompressAndVerify(ch.CompressedData, ch.CompressedSHA256, ch.ChunkSHA256)
-				if decErr == nil {
-					localChunks[hash] = raw
-				}
-			}
+		if indexed, idxErr := chunker.IndexDirectoryChunks(targetDir); idxErr == nil {
+			localLocs = indexed.ChunkLocations
 		}
 	}
 
@@ -112,18 +117,29 @@ func SyncBuild(
 		urlByHash[d.GetChunkSha256()] = d
 	}
 
-	fetchedChunks := make(map[string][]byte)
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return SyncStats{}, err
+	}
+	chunkCacheDir, err := os.MkdirTemp(targetDir, ".depot-chunk-cache-*")
+	if err != nil {
+		return SyncStats{}, err
+	}
+	defer func() { _ = os.RemoveAll(chunkCacheDir) }()
+
+	fetchedFiles := make(map[string]string)
 	var stats SyncStats
 	stats.BuildVersion = manifest.BuildVersion
 	stats.SigningKeyID = manifest.SigningKeyID
 	stats.TotalBytes = manifest.TotalBytes
 
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return SyncStats{}, err
+	type stagedSwap struct {
+		tmpPath  string
+		destPath string
 	}
+	var swaps []stagedSwap
 
-	for _, fm := range manifest.Files {
-		destPath := filepath.Join(targetDir, filepath.FromSlash(fm.RelativePath))
+	for i, fm := range manifest.Files {
+		destPath := destPaths[i]
 		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 			return SyncStats{}, err
 		}
@@ -137,26 +153,42 @@ func SyncBuild(
 		fileHasher := sha256.New()
 		for _, chRef := range fm.Chunks {
 			var rawChunk []byte
-			if local, ok := localChunks[chRef.ChunkSHA256]; ok {
-				rawChunk = local
-				stats.ReusedLocalBytes += int64(len(rawChunk))
-			} else if cachedNet, ok := fetchedChunks[chRef.ChunkSHA256]; ok {
-				rawChunk = cachedNet
-			} else {
-				dlMeta, ok := urlByHash[chRef.ChunkSHA256]
-				if !ok {
-					_ = outFile.Close()
-					return SyncStats{}, fmt.Errorf("missing presigned GET URL for chunk %s", chRef.ChunkSHA256)
+			if loc, ok := localLocs[chRef.ChunkSHA256]; ok {
+				raw, rErr := chunker.ReadRawChunk(loc)
+				if rErr == nil {
+					rawChunk = raw
+					stats.ReusedLocalBytes += int64(len(rawChunk))
 				}
-				raw, dlErr := downloadAndVerifyChunk(ctx, httpClient, dlMeta.GetGetUrl(), dlMeta.GetCompressedSha256(), chRef.ChunkSHA256)
-				if dlErr != nil {
-					_ = outFile.Close()
-					return SyncStats{}, dlErr
+			}
+			if rawChunk == nil {
+				if cachedPath, ok := fetchedFiles[chRef.ChunkSHA256]; ok {
+					raw, rErr := os.ReadFile(cachedPath)
+					if rErr != nil {
+						_ = outFile.Close()
+						return SyncStats{}, rErr
+					}
+					rawChunk = raw
+				} else {
+					dlMeta, ok := urlByHash[chRef.ChunkSHA256]
+					if !ok {
+						_ = outFile.Close()
+						return SyncStats{}, fmt.Errorf("missing presigned GET URL for chunk %s", chRef.ChunkSHA256)
+					}
+					raw, dlErr := downloadAndVerifyChunk(ctx, httpClient, dlMeta.GetGetUrl(), dlMeta.GetCompressedSha256(), chRef.ChunkSHA256)
+					if dlErr != nil {
+						_ = outFile.Close()
+						return SyncStats{}, dlErr
+					}
+					cachePath := filepath.Join(chunkCacheDir, chRef.ChunkSHA256+".raw")
+					if wErr := os.WriteFile(cachePath, raw, 0o600); wErr != nil {
+						_ = outFile.Close()
+						return SyncStats{}, wErr
+					}
+					fetchedFiles[chRef.ChunkSHA256] = cachePath
+					rawChunk = raw
+					stats.DownloadedChunks++
+					stats.DownloadedRawBytes += int64(len(rawChunk))
 				}
-				fetchedChunks[chRef.ChunkSHA256] = raw
-				rawChunk = raw
-				stats.DownloadedChunks++
-				stats.DownloadedRawBytes += int64(len(rawChunk))
 			}
 
 			if _, wErr := outFile.Write(rawChunk); wErr != nil {
@@ -173,7 +205,12 @@ func SyncBuild(
 			_ = os.Remove(tmpPath)
 			return SyncStats{}, fmt.Errorf("reassembled file %s sha256 mismatch: expected %s, got %s", fm.RelativePath, fm.FileSHA256, gotFileSHA)
 		}
-		if err := os.Rename(tmpPath, destPath); err != nil {
+		swaps = append(swaps, stagedSwap{tmpPath: tmpPath, destPath: destPath})
+	}
+
+	// Swap all verified staged files into place only after every local chunk read and hash verification completes.
+	for _, sw := range swaps {
+		if err := os.Rename(sw.tmpPath, sw.destPath); err != nil {
 			return SyncStats{}, err
 		}
 	}
@@ -193,7 +230,7 @@ func downloadAndVerifyChunk(ctx context.Context, httpClient *http.Client, getURL
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("direct chunk GET %s returned HTTP %d", expectedRawSHA, resp.StatusCode)
 	}
-	compBytes, err := io.ReadAll(resp.Body)
+	compBytes, err := io.ReadAll(io.LimitReader(resp.Body, chunker.MaxChunkSize*2))
 	if err != nil {
 		return nil, err
 	}

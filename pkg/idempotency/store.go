@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -91,6 +92,55 @@ UPDATE idempotency_keys
  WHERE scope = $1 AND idempotency_key = $2`
 	_, err := tx.Exec(ctx, updateSQL, scope, key, string(responseJSON))
 	return err
+}
+
+// DBPool captures the minimal Exec/QueryRow methods required for non-transactional idempotency reservation.
+type DBPool interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// ReservePool claims an IN_PROGRESS idempotency key in a single autocommit statement so external I/O
+// (such as card PSP capture) never holds an open PostgreSQL transaction or FOR UPDATE row lock.
+func ReservePool(ctx context.Context, db DBPool, scope, key, requestHash string) (replay bool, storedResponse []byte, err error) {
+	const claimSQL = `
+INSERT INTO idempotency_keys (scope, idempotency_key, request_sha256, status)
+VALUES ($1, $2, $3, 'IN_PROGRESS')
+ON CONFLICT (scope, idempotency_key) DO UPDATE
+   SET updated_at = NOW()
+ WHERE idempotency_keys.status = 'IN_PROGRESS'
+   AND idempotency_keys.request_sha256 = EXCLUDED.request_sha256
+   AND idempotency_keys.updated_at < NOW() - INTERVAL '30 seconds'`
+	tag, err := db.Exec(ctx, claimSQL, scope, key, requestHash)
+	if err != nil {
+		return false, nil, err
+	}
+	if tag.RowsAffected() == 1 {
+		return false, nil, nil
+	}
+
+	const checkSQL = `
+SELECT request_sha256, status, COALESCE(response_json, 'null'::jsonb)
+  FROM idempotency_keys
+ WHERE scope = $1 AND idempotency_key = $2`
+	var storedHash, status string
+	var body []byte
+	if err := db.QueryRow(ctx, checkSQL, scope, key).Scan(&storedHash, &status, &body); err != nil {
+		return false, nil, err
+	}
+	if storedHash != requestHash {
+		return false, nil, ErrPayloadMismatch
+	}
+	if status == StatusCompleted {
+		return true, body, nil
+	}
+	return false, nil, ErrInProgress
+}
+
+// AbortPool clears an unfinished IN_PROGRESS reservation when external I/O fails so client retries can proceed.
+func AbortPool(ctx context.Context, db DBPool, scope, key string) {
+	const delSQL = `DELETE FROM idempotency_keys WHERE scope = $1 AND idempotency_key = $2 AND status = 'IN_PROGRESS'`
+	_, _ = db.Exec(ctx, delSQL, scope, key)
 }
 
 // MemoryStore provides an in-memory equivalent for fast unit tests without PostgreSQL.

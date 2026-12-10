@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -149,17 +151,187 @@ type DirectorySliceResult struct {
 	TotalBytes   int64
 }
 
-// SliceDirectory walks rootDir deterministically and produces FastCDC chunks for every regular file.
-func SliceDirectory(rootDir string) (*DirectorySliceResult, error) {
+// LocalChunkLocation points to a FastCDC byte span on disk so CLI tools avoid buffering full builds in RAM.
+type LocalChunkLocation struct {
+	ChunkSHA256       string
+	CompressedSHA256  string
+	UncompressedBytes int64
+	CompressedBytes   int64
+	FilePath          string
+	OffsetBytes       int64
+}
+
+// DirectoryIndexResult contains file manifests and lightweight on-disk chunk offsets.
+type DirectoryIndexResult struct {
+	Files          []FileManifest
+	ChunkLocations map[string]LocalChunkLocation
+	TotalBytes     int64
+}
+
+// IndexDirectoryChunks streams files in bounded windows, recording FastCDC metadata and disk locations without retaining chunk bytes in RAM.
+func IndexDirectoryChunks(rootDir string) (*DirectoryIndexResult, error) {
+	relPaths, err := sortedRegularFiles(rootDir)
+	if err != nil {
+		return nil, err
+	}
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault))
+	if err != nil {
+		return nil, fmt.Errorf("init zstd encoder: %w", err)
+	}
+	defer func() { _ = enc.Close() }()
+
+	res := &DirectoryIndexResult{
+		ChunkLocations: make(map[string]LocalChunkLocation),
+	}
+	window := make([]byte, MaxChunkSize*2)
+	var compScratch []byte
+
+	for _, rel := range relPaths {
+		full := filepath.Join(rootDir, filepath.FromSlash(rel))
+		f, openErr := os.Open(full)
+		if openErr != nil {
+			return nil, openErr
+		}
+		info, statErr := f.Stat()
+		if statErr != nil {
+			_ = f.Close()
+			return nil, statErr
+		}
+
+		fileHasher := sha256.New()
+		fm := FileManifest{
+			RelativePath: rel,
+			SizeBytes:    info.Size(),
+			Mode:         uint32(info.Mode().Perm()),
+		}
+
+		if info.Size() == 0 {
+			comp := enc.EncodeAll(nil, compScratch[:0])
+			rawHash := sha256Hex(nil)
+			compHash := sha256Hex(comp)
+			fm.FileSHA256 = rawHash
+			fm.Chunks = append(fm.Chunks, ChunkRef{
+				ChunkSHA256:       rawHash,
+				CompressedSHA256:  compHash,
+				OffsetBytes:       0,
+				UncompressedBytes: 0,
+				CompressedBytes:   int64(len(comp)),
+			})
+			if _, ok := res.ChunkLocations[rawHash]; !ok {
+				res.ChunkLocations[rawHash] = LocalChunkLocation{
+					ChunkSHA256:      rawHash,
+					CompressedSHA256: compHash,
+					CompressedBytes:  int64(len(comp)),
+					FilePath:         full,
+				}
+			}
+		} else {
+			filled := 0
+			var fileOffset int64
+			eof := false
+			for !eof || filled > 0 {
+				for !eof && filled < MaxChunkSize {
+					n, rErr := f.Read(window[filled:])
+					if n > 0 {
+						_, _ = fileHasher.Write(window[filled : filled+n])
+						filled += n
+					}
+					if errors.Is(rErr, io.EOF) {
+						eof = true
+						break
+					}
+					if rErr != nil {
+						_ = f.Close()
+						return nil, rErr
+					}
+				}
+				if filled == 0 {
+					break
+				}
+				cut := nextFastCDCCut(window[:filled])
+				piece := window[:cut]
+				compScratch = enc.EncodeAll(piece, compScratch[:0])
+				rawHash := sha256Hex(piece)
+				compHash := sha256Hex(compScratch)
+				compLen := int64(len(compScratch))
+
+				fm.Chunks = append(fm.Chunks, ChunkRef{
+					ChunkSHA256:       rawHash,
+					CompressedSHA256:  compHash,
+					OffsetBytes:       fileOffset,
+					UncompressedBytes: int64(cut),
+					CompressedBytes:   compLen,
+				})
+				if _, ok := res.ChunkLocations[rawHash]; !ok {
+					res.ChunkLocations[rawHash] = LocalChunkLocation{
+						ChunkSHA256:       rawHash,
+						CompressedSHA256:  compHash,
+						UncompressedBytes: int64(cut),
+						CompressedBytes:   compLen,
+						FilePath:          full,
+						OffsetBytes:       fileOffset,
+					}
+				}
+				copy(window, window[cut:filled])
+				filled -= cut
+				fileOffset += int64(cut)
+			}
+			fm.FileSHA256 = hex.EncodeToString(fileHasher.Sum(nil))
+		}
+		_ = f.Close()
+		res.Files = append(res.Files, fm)
+		res.TotalBytes += info.Size()
+	}
+	return res, nil
+}
+
+// ReadRawChunk reads and verifies a single uncompressed chunk from its indexed disk location.
+func ReadRawChunk(loc LocalChunkLocation) ([]byte, error) {
+	if loc.UncompressedBytes == 0 {
+		return nil, nil
+	}
+	f, err := os.Open(loc.FilePath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	buf := make([]byte, loc.UncompressedBytes)
+	if _, err := io.ReadFull(io.NewSectionReader(f, loc.OffsetBytes, loc.UncompressedBytes), buf); err != nil {
+		return nil, err
+	}
+	if got := sha256Hex(buf); got != loc.ChunkSHA256 {
+		return nil, fmt.Errorf("local chunk %s mutated on disk (got %s)", loc.ChunkSHA256, got)
+	}
+	return buf, nil
+}
+
+// ReadAndCompressChunk reads one chunk from disk on demand and returns its Zstd-compressed bytes.
+func ReadAndCompressChunk(loc LocalChunkLocation) ([]byte, error) {
+	raw, err := ReadRawChunk(loc)
+	if err != nil {
+		return nil, err
+	}
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = enc.Close() }()
+
+	comp := enc.EncodeAll(raw, nil)
+	if loc.CompressedSHA256 != "" && sha256Hex(comp) != loc.CompressedSHA256 {
+		return nil, fmt.Errorf("compressed chunk sha256 drift for %s", loc.ChunkSHA256)
+	}
+	return comp, nil
+}
+
+func sortedRegularFiles(rootDir string) ([]string, error) {
 	var relPaths []string
 	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() {
-			return nil
-		}
-		if !d.Type().IsRegular() {
+		if d.IsDir() || !d.Type().IsRegular() {
 			return nil
 		}
 		rel, relErr := filepath.Rel(rootDir, path)
@@ -173,6 +345,15 @@ func SliceDirectory(rootDir string) (*DirectorySliceResult, error) {
 		return nil, err
 	}
 	sort.Strings(relPaths)
+	return relPaths, nil
+}
+
+// SliceDirectory walks rootDir deterministically and produces FastCDC chunks for every regular file.
+func SliceDirectory(rootDir string) (*DirectorySliceResult, error) {
+	relPaths, err := sortedRegularFiles(rootDir)
+	if err != nil {
+		return nil, err
+	}
 
 	res := &DirectorySliceResult{
 		UniqueChunks: make(map[string]SlicedChunk),

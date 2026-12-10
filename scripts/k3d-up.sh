@@ -145,9 +145,6 @@ spec:
                 - Pod
               namespaces:
                 - depotgrid
-              selector:
-                matchLabels:
-                  app.kubernetes.io/part-of: depotgrid-app
       verifyImages:
         - imageReferences:
             - "localhost:8550/depotgrid/*"
@@ -170,13 +167,25 @@ echo "[k3d-up] generating ephemeral runtime database and object-store secrets (o
 kubectl create namespace depotgrid --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 PG_PASS="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 MINIO_PASS="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+OP_CODE="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 if ! kubectl get secret depotgrid-runtime-secrets -n depotgrid >/dev/null 2>&1; then
   kubectl create secret generic depotgrid-runtime-secrets -n depotgrid \
     --from-literal=postgres-user="depotgrid" \
     --from-literal=postgres-password="${PG_PASS}" \
     --from-literal=database-url="postgres://depotgrid:${PG_PASS}@postgres.depotgrid.svc.cluster.local:5432/depotgrid?sslmode=disable" \
     --from-literal=minio-access-key="depotgrid_k3d" \
-    --from-literal=minio-secret-key="${MINIO_PASS}" >/dev/null
+    --from-literal=minio-secret-key="${MINIO_PASS}" \
+    --from-literal=operator-code="${OP_CODE}" >/dev/null
+  mkdir -p .local-cluster
+  printf "%s\n" "${OP_CODE}" > .local-cluster/operator.code
+  chmod 600 .local-cluster/operator.code
+else
+  EXISTING_CODE="$(kubectl get secret depotgrid-runtime-secrets -n depotgrid -o jsonpath='{.data.operator-code}' 2>/dev/null | base64 -d || true)"
+  if [[ -n "$EXISTING_CODE" ]]; then
+    mkdir -p .local-cluster
+    printf "%s\n" "${EXISTING_CODE}" > .local-cluster/operator.code
+    chmod 600 .local-cluster/operator.code
+  fi
 fi
 
 rm -rf .local-cluster/gitops-staging

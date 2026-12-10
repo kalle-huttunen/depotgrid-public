@@ -38,4 +38,17 @@ func TestObjectKeyForChunkAndActivePublishRequirement(t *testing.T) {
 	if _, _, err := VerifyActivePublishSignature(canonical, sig, activeKeys, time.Now()); err != nil {
 		t.Fatalf("expected active key to succeed for PublishBuild, got %v", err)
 	}
+
+	bad := chunker.Manifest{
+		GameID:       "game-karelian-signal",
+		Channel:      "stable",
+		BuildVersion: "1.5.1",
+		SigningKeyID: "k1",
+		Files:        []chunker.FileManifest{{RelativePath: "../outside.pak"}},
+	}
+	badJSON, _, _ := bad.CanonicalJSON()
+	badSig, _ := chunker.SignCanonicalManifest(priv, badJSON)
+	if _, _, err := VerifyActivePublishSignature(badJSON, badSig, activeKeys, time.Now()); !errors.Is(err, chunker.ErrUnsafeManifestPath) {
+		t.Fatalf("expected path-traversal manifest to fail with ErrUnsafeManifestPath, got %v", err)
+	}
 }

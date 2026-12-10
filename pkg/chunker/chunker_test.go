@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -120,5 +122,41 @@ func TestEd25519KeyringActiveGraceAndRetiredVerification(t *testing.T) {
 	keyring[0].Status = KeyStatusRetired
 	if err := VerifyManifestWithKeyring(canonical, sig, "k1", keyring, now); !errors.Is(err, ErrUntrustedSigningKey) {
 		t.Fatalf("expected retired key to fail with ErrUntrustedSigningKey, got %v", err)
+	}
+}
+
+func TestResolveConfinedPathAndStreamingIndexParity(t *testing.T) {
+	target := t.TempDir()
+	for _, unsafe := range []string{"../escape.pak", "/etc/passwd", "sub/../../escape.pak", "win\\escape.pak", ""} {
+		if _, err := ResolveConfinedPath(target, unsafe); !errors.Is(err, ErrUnsafeManifestPath) {
+			t.Fatalf("expected %q to fail with ErrUnsafeManifestPath, got %v", unsafe, err)
+		}
+	}
+	safeDest, err := ResolveConfinedPath(target, "bin/frostline-core.pak")
+	if err != nil || safeDest != filepath.Join(target, "bin", "frostline-core.pak") {
+		t.Fatalf("expected safe path inside target, got %q err=%v", safeDest, err)
+	}
+
+	buildDir := t.TempDir()
+	asset := deterministicAssetBytes(3*1024*1024+512, 4242)
+	if err := os.WriteFile(filepath.Join(buildDir, "data.pak"), asset, 0o644); err != nil {
+		t.Fatalf("write asset: %v", err)
+	}
+	sliced, err := SliceDirectory(buildDir)
+	if err != nil {
+		t.Fatalf("SliceDirectory: %v", err)
+	}
+	indexed, err := IndexDirectoryChunks(buildDir)
+	if err != nil {
+		t.Fatalf("IndexDirectoryChunks: %v", err)
+	}
+	if len(indexed.ChunkLocations) != len(sliced.UniqueChunks) || indexed.Files[0].FileSHA256 != sliced.Files[0].FileSHA256 {
+		t.Fatalf("streaming index mismatch against in-memory SliceDirectory")
+	}
+	for hash, loc := range indexed.ChunkLocations {
+		comp, cErr := ReadAndCompressChunk(loc)
+		if cErr != nil || !bytes.Equal(comp, sliced.UniqueChunks[hash].CompressedData) {
+			t.Fatalf("chunk %s compressed bytes mismatch err=%v", hash, cErr)
+		}
 	}
 }

@@ -15,9 +15,6 @@ spec:
                 - Pod
               namespaces:
                 - depotgrid
-              selector:
-                matchLabels:
-                  app.kubernetes.io/part-of: depotgrid-app
       verifyImages:
         - imageReferences:
             - "ghcr.io/depotgrid-reference/*"

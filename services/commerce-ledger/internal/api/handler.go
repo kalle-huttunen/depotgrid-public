@@ -146,6 +146,8 @@ func mapCommerceError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, idempotency.ErrPayloadMismatch):
 		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, idempotency.ErrInProgress):
+		return connect.NewError(connect.CodeAborted, err)
 	case errors.Is(err, domain.ErrOrderNotFound), errors.Is(err, domain.ErrAccountNotFound):
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, domain.ErrPSPCaptureFailed):

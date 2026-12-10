@@ -120,6 +120,12 @@ spec:
                 secretKeyRef:
                   name: depotgrid-runtime-secrets
                   key: minio-secret-key
+            - name: DEPOT_OPERATOR_CODE
+              valueFrom:
+                secretKeyRef:
+                  name: depotgrid-runtime-secrets
+                  key: operator-code
+                  optional: true
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://otel-collector.depotgrid-obs.svc.cluster.local:4317
           securityContext:

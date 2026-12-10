@@ -87,8 +87,35 @@ spec:
   rules:
     - matches:
         - path:
-            type: PathPrefix
-            value: /depotgrid.v1.DepotService/
+            type: Exact
+            value: /depotgrid.v1.DepotService/GetDownloadPlan
+        - path:
+            type: Exact
+            value: /depotgrid.v1.DepotService/ListEntitlements
+        - path:
+            type: Exact
+            value: /depotgrid.v1.DepotService/ListSigningKeys
+        - path:
+            type: Exact
+            value: /depotgrid.v1.DepotService/PrepareUpload
+          headers:
+            - name: X-Depot-Operator-Code
+              type: RegularExpression
+              value: ".+"
+        - path:
+            type: Exact
+            value: /depotgrid.v1.DepotService/PublishBuild
+          headers:
+            - name: X-Depot-Operator-Code
+              type: RegularExpression
+              value: ".+"
+        - path:
+            type: Exact
+            value: /depotgrid.v1.DepotService/RotateSigningKey
+          headers:
+            - name: X-Depot-Operator-Code
+              type: RegularExpression
+              value: ".+"
       backendRefs:
         - name: depot-service-stable
           port: 8080
@@ -114,6 +141,29 @@ spec:
       backendRefs:
         - name: web-bff-live
           port: 8080
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: web-bff-live-rate-limit
+  namespace: depotgrid
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: web-bff-live-route
+  rateLimit:
+    type: Local
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+                maskLen: 32
+          limit:
+            requests: 600
+            unit: Second
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

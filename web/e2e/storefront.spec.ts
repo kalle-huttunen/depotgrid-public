@@ -1,9 +1,26 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const screenshotsDir = path.resolve(here, "../../docs/screenshots");
+const repoRoot = path.resolve(here, "../..");
+const screenshotsDir = path.resolve(repoRoot, "docs/screenshots");
+
+function resolveOperatorCode(): string {
+  if (process.env.DEPOT_OPERATOR_CODE) {
+    return process.env.DEPOT_OPERATOR_CODE.trim();
+  }
+  try {
+    const raw = fs.readFileSync(path.join(repoRoot, ".local-cluster/operator.code"), "utf8").trim();
+    if (raw) return raw;
+  } catch {
+    // fall back to local compose default
+  }
+  return "local-dev-operator";
+}
+
+const operatorHeaders = { "X-Depot-Operator-Code": resolveOperatorCode() };
 
 test("end-to-end storefront, shedding telemetry, idempotent ledger checkout, and depot library", async ({
   page,
@@ -11,9 +28,11 @@ test("end-to-end storefront, shedding telemetry, idempotent ledger checkout, and
 }) => {
   // Ensure clean shedding state before test starts.
   await request.post("/api/v1/operator/flags", {
+    headers: operatorHeaders,
     data: { key: "shed.activity_feed", value: "false" },
   });
   await request.post("/api/v1/operator/flags", {
+    headers: operatorHeaders,
     data: { key: "shed.player_counts", value: "false" },
   });
 
@@ -35,9 +54,11 @@ test("end-to-end storefront, shedding telemetry, idempotent ledger checkout, and
 
   // 2. Game Detail with graceful circuit-breaker load shedding active on two secondary widgets
   await request.post("/api/v1/operator/flags", {
+    headers: operatorHeaders,
     data: { key: "shed.activity_feed", value: "true" },
   });
   await request.post("/api/v1/operator/flags", {
+    headers: operatorHeaders,
     data: { key: "shed.player_counts", value: "true" },
   });
 
@@ -53,34 +74,37 @@ test("end-to-end storefront, shedding telemetry, idempotent ledger checkout, and
       path: path.join(screenshotsDir, "game-detail-shedding.png"),
       fullPage: false,
     });
-
-    // 3. Atomic double-entry checkout + idempotent duplicate retry demonstration
-    await page.getByTestId("buy-now-button").click();
-    await expect(page).toHaveURL(/\/checkout$/);
-
-    await page.getByTestId("submit-checkout-button").click();
-    await expect(page.getByTestId("ledger-receipt-card")).toBeVisible();
-    await expect(page.getByTestId("idempotent-replay-badge")).toContainText("INITIAL COMMIT");
-
-    await page.getByTestId("simulate-duplicate-retry-button").click();
-    await expect(page.getByTestId("idempotent-replay-badge")).toContainText(
-      "IDEMPOTENT REPLAY (0 EXTRA DEBITS)",
-    );
-    await expect(page.getByTestId("ledger-receipt-card")).toContainText("buyer_wallet");
-    await expect(page.getByTestId("ledger-receipt-card")).toContainText("studio_payable");
-
-    await page.screenshot({
-      path: path.join(screenshotsDir, "checkout-ledger-receipt.png"),
-      fullPage: false,
-    });
   } finally {
     await request.post("/api/v1/operator/flags", {
+      headers: operatorHeaders,
       data: { key: "shed.activity_feed", value: "false" },
     });
     await request.post("/api/v1/operator/flags", {
+      headers: operatorHeaders,
       data: { key: "shed.player_counts", value: "false" },
     });
   }
+
+  // 3. Atomic double-entry checkout + idempotent duplicate retry demonstration
+  await page.getByTestId("buy-now-button").click();
+  await expect(page).toHaveURL(/\/checkout$/);
+
+  await page.getByTestId("submit-checkout-button").click();
+  await expect(page.getByTestId("ledger-receipt-card")).toBeVisible();
+  await expect(page.getByTestId("breaker-pill-activity_feed")).toContainText("OK");
+  await expect(page.getByTestId("idempotent-replay-badge")).toContainText("INITIAL COMMIT");
+
+  await page.getByTestId("simulate-duplicate-retry-button").click();
+  await expect(page.getByTestId("idempotent-replay-badge")).toContainText(
+    "IDEMPOTENT REPLAY (0 EXTRA DEBITS)",
+  );
+  await expect(page.getByTestId("ledger-receipt-card")).toContainText("buyer_wallet");
+  await expect(page.getByTestId("ledger-receipt-card")).toContainText("studio_payable");
+
+  await page.screenshot({
+    path: path.join(screenshotsDir, "checkout-ledger-receipt.png"),
+    fullPage: false,
+  });
 
   // 4. Async NATS JetStream license grant visible in Owned Game Depot Library
   await expect
@@ -96,7 +120,9 @@ test("end-to-end storefront, shedding telemetry, idempotent ledger checkout, and
 
   await page.goto("/library");
   await expect(page.getByTestId("library-card-karelian-signal")).toBeVisible();
+  await expect(page.getByTestId("library-card-karelian-signal")).toContainText("Build 1.4.2");
   await expect(page.getByTestId("library-card-frostline-express")).toBeVisible();
+  await expect(page.getByTestId("breaker-pill-activity_feed")).toContainText("OK");
   await expect(page.getByText(/depotctl sync/i).first()).toBeVisible();
 
   await page.screenshot({

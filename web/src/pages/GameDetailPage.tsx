@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ShoppingCart, Users } from "lucide-react";
+import { ArrowLeft, Check, Library, Plus, ShoppingCart, Users } from "lucide-react";
 import { fetchGameDetail } from "../api/client";
 import { useTelemetry } from "../api/telemetry";
 import { formatMoney, type GameDetailView } from "../api/types";
@@ -14,7 +14,7 @@ export function GameDetailPage({
 }) {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
-  const { region, insidersCohort, addToCart } = useTelemetry();
+  const { region, insidersCohort, cart, ownedGameIds, addToCart } = useTelemetry();
   const [view, setView] = useState<GameDetailView | null>(initialView ?? null);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +52,10 @@ export function GameDetailPage({
   const { game } = view;
   const currency = game.price?.currency_code ?? "EUR";
   const discount = game.price?.discount_percent ?? 0;
-  const finalCents = game.price?.final_price_cents ?? 0;
+  const baseCents = game.price?.base_price_cents ?? 0;
+  const finalCents = game.price?.final_price_cents ?? baseCents;
+  const inCart = cart.some((c) => c.id === game.id);
+  const isOwned = ownedGameIds.has(game.id);
 
   return (
     <div className="space-y-6">
@@ -90,7 +93,12 @@ export function GameDetailPage({
             <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
               Regional Price Tier · {game.price?.region_code ?? region}
             </span>
-            <div className="flex items-baseline gap-3 font-mono">
+            <div className="flex flex-wrap items-baseline gap-3 font-mono">
+              {discount > 0 && (
+                <span className="text-sm text-slate-500 line-through">
+                  {formatMoney(baseCents, currency)}
+                </span>
+              )}
               <span className="text-3xl font-bold text-white">
                 {formatMoney(finalCents, currency)}
               </span>
@@ -105,18 +113,55 @@ export function GameDetailPage({
             </p>
           </div>
 
-          <button
-            type="button"
-            data-testid="buy-now-button"
-            onClick={() => {
-              addToCart(game);
-              navigate("/checkout");
-            }}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-cyan-400"
-          >
-            <ShoppingCart className="h-4 w-4" />
-            Buy Now & Proceed to Ledger Checkout
-          </button>
+          {isOwned ? (
+            <div className="mt-6 space-y-2">
+              <Link
+                to="/library"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-4 py-3 text-sm font-bold text-cyan-200 hover:bg-cyan-500/25"
+              >
+                <Library className="h-4 w-4" />
+                In Library · Open FastCDC Depot
+              </Link>
+            </div>
+          ) : (
+            <div className="mt-6 space-y-2">
+              <button
+                type="button"
+                data-testid="buy-now-button"
+                onClick={() => {
+                  addToCart(game);
+                  navigate("/checkout");
+                }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-cyan-400"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                Buy Now & Proceed to Ledger Checkout
+              </button>
+
+              <button
+                type="button"
+                disabled={inCart}
+                onClick={() => addToCart(game)}
+                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold transition ${
+                  inCart
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-500/40"
+                }`}
+              >
+                {inCart ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    Added to Cart
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3.5 w-3.5" />
+                    Add to Cart (Bundle Eligible)
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

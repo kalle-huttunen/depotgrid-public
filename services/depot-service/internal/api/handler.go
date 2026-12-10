@@ -8,6 +8,7 @@ import (
 	depotgridv1 "depotgrid/gen/go/depotgrid/v1"
 	"depotgrid/gen/go/depotgrid/v1/depotgridv1connect"
 	"depotgrid/pkg/chunker"
+	"depotgrid/pkg/telemetry"
 	"depotgrid/services/depot-service/internal/app"
 	"depotgrid/services/depot-service/internal/domain"
 
@@ -19,12 +20,20 @@ const depotTimeout = 5 * time.Second
 // Handler exposes DepotService over Connect-RPC.
 type Handler struct {
 	depotgridv1connect.UnimplementedDepotServiceHandler
-	svc *app.Service
+	svc          *app.Service
+	operatorCode string
 }
 
 // NewHandler creates a Connect-RPC handler for DepotService.
-func NewHandler(svc *app.Service) *Handler {
-	return &Handler{svc: svc}
+func NewHandler(svc *app.Service, operatorCode string) *Handler {
+	return &Handler{svc: svc, operatorCode: operatorCode}
+}
+
+func (h *Handler) requireOperator(headers interface{ Get(string) string }) error {
+	if !telemetry.VerifyOperatorCode(headers.Get(telemetry.HeaderOperatorCode), h.operatorCode) {
+		return connect.NewError(connect.CodePermissionDenied, domain.ErrUnauthorizedOperator)
+	}
+	return nil
 }
 
 func (h *Handler) ListEntitlements(ctx context.Context, req *connect.Request[depotgridv1.ListEntitlementsRequest]) (*connect.Response[depotgridv1.ListEntitlementsResponse], error) {
@@ -52,6 +61,9 @@ func (h *Handler) ListEntitlements(ctx context.Context, req *connect.Request[dep
 }
 
 func (h *Handler) PrepareUpload(ctx context.Context, req *connect.Request[depotgridv1.PrepareUploadRequest]) (*connect.Response[depotgridv1.PrepareUploadResponse], error) {
+	if err := h.requireOperator(req.Header()); err != nil {
+		return nil, err
+	}
 	cCtx, cancel := context.WithTimeout(ctx, depotTimeout)
 	defer cancel()
 
@@ -85,6 +97,9 @@ func (h *Handler) PrepareUpload(ctx context.Context, req *connect.Request[depotg
 }
 
 func (h *Handler) PublishBuild(ctx context.Context, req *connect.Request[depotgridv1.PublishBuildRequest]) (*connect.Response[depotgridv1.PublishBuildResponse], error) {
+	if err := h.requireOperator(req.Header()); err != nil {
+		return nil, err
+	}
 	cCtx, cancel := context.WithTimeout(ctx, depotTimeout)
 	defer cancel()
 
@@ -140,6 +155,9 @@ func (h *Handler) ListSigningKeys(ctx context.Context, _ *connect.Request[depotg
 }
 
 func (h *Handler) RotateSigningKey(ctx context.Context, req *connect.Request[depotgridv1.RotateSigningKeyRequest]) (*connect.Response[depotgridv1.RotateSigningKeyResponse], error) {
+	if err := h.requireOperator(req.Header()); err != nil {
+		return nil, err
+	}
 	cCtx, cancel := context.WithTimeout(ctx, depotTimeout)
 	defer cancel()
 
@@ -200,9 +218,9 @@ func toProtoManifest(m chunker.Manifest) *depotgridv1.BuildManifest {
 
 func mapDepotError(err error) error {
 	switch {
-	case errors.Is(err, domain.ErrInvalidDepotInput):
+	case errors.Is(err, domain.ErrInvalidDepotInput), errors.Is(err, chunker.ErrUnsafeManifestPath):
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errors.Is(err, domain.ErrNotEntitled):
+	case errors.Is(err, domain.ErrNotEntitled), errors.Is(err, domain.ErrUnauthorizedOperator):
 		return connect.NewError(connect.CodePermissionDenied, err)
 	case errors.Is(err, domain.ErrBuildNotFound):
 		return connect.NewError(connect.CodeNotFound, err)

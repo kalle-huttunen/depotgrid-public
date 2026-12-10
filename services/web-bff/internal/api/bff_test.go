@@ -103,9 +103,31 @@ func TestBFFStampedeCoalescingOpenFeatureAndAutomaticShedding(t *testing.T) {
 	coord := health.NewCoordinator(nil)
 	coord.MarkStarted()
 	coord.RegisterHandlers(mux)
-	NewRouter(svc, hub, ffClient, "").Register(mux)
+	NewRouter(svc, hub, ffClient, "", "local-dev-operator").Register(mux)
 	bffSrv := httptest.NewServer(telemetry.WrapHTTPHandler(meta, nil, mux))
 	defer bffSrv.Close()
+
+	// Unauthenticated POST /api/v1/operator/flags must be rejected with 403 Forbidden.
+	unauthResp, err := http.Post(bffSrv.URL+"/api/v1/operator/flags", "application/json", strings.NewReader(`{"key":"shed.reviews","value":"true"}`))
+	if err != nil {
+		t.Fatalf("POST operator flags: %v", err)
+	}
+	_ = unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden without operator code, got %d", unauthResp.StatusCode)
+	}
+
+	authReq, _ := http.NewRequest(http.MethodPost, bffSrv.URL+"/api/v1/operator/flags", strings.NewReader(`{"key":"shed.reviews","value":"false"}`))
+	authReq.Header.Set("Content-Type", "application/json")
+	authReq.Header.Set(telemetry.HeaderOperatorCode, "local-dev-operator")
+	authResp, err := http.DefaultClient.Do(authReq)
+	if err != nil {
+		t.Fatalf("POST authorized operator flags: %v", err)
+	}
+	_ = authResp.Body.Close()
+	if authResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK with operator code, got %d", authResp.StatusCode)
+	}
 
 	// 1. Fire 120 concurrent requests for karelian-signal -> coalesced into 1 upstream GetGame RPC.
 	const callers = 120

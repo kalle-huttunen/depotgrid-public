@@ -10,15 +10,16 @@ Serves as the browser backend-for-frontend: coalesces flash-sale read stampedes 
   - `GET /api/v1/games`, `GET /api/v1/games/{slug}` (catalog + conditional enrichments)
   - `POST /api/v1/checkout`, `GET /api/v1/wallet`, `POST /api/v1/wallet/credit`
   - `GET /api/v1/library` (entitlements + latest build manifest summary + `depotctl sync` snippet)
-  - `GET /api/v1/telemetry/stream` (SSE cluster rollout, track, schema phase, and breaker feed)
+  - `GET /api/v1/telemetry`, `GET /api/v1/telemetry/stream` (live hop, track, schema phase, keyring, and breaker snapshot/SSE feed)
+  - `POST /api/v1/operator/flags` (runtime OpenFeature flag override gated by `X-Depot-Operator-Code`)
   - `GET /health/startup`, `GET /health/live`, `GET /health/ready`
 - Shared packages: `pkg/featureflags/`, `pkg/health/`, `pkg/telemetry/`
 - Blue/Green manifest: `gitops/apps/base/web-bff-rollout.yaml` (`web-bff-live` `:8580`, `web-bff-preview` `:8581`)
 
 ## Data and Invariants
 
-- Stateless pod tier backed by Redis 7: soft TTL (`CACHE_SOFT_TTL_MS=5000`) serves fresh cached game views; stale entries up to `CACHE_HARD_TTL_MS=60000` serve immediately while one background `singleflight` group refreshes `catalog-pricing`. Five hundred concurrent requests on a cold key execute exactly one upstream `GetGame` RPC (`X-Depot-Cache: COALESCED`).
-- Independent enrichment shedding: `GetGame` fetches the four secondary widgets (`recommendations`, `reviews`, `activity_feed`, `player_counts`) in bounded parallel sub-contexts (`150 ms` deadline). When a widget's sliding-window p95 exceeds `120 ms`, error ratio exceeds `2%`, or its OpenFeature flag `shed.<widget>` is `true`, `web-bff` skips the RPC immediately, sets `bff_circuit_breaker_state{widget}=1`, lists the widget in `X-Depot-Shed-Flags`, and returns a clean degraded slot indicator in JSON.
+- Stateless pod tier backed by Redis 7: soft TTL (`CACHE_SOFT_TTL_MS=5000`) serves fresh cached game views; stale entries up to `CACHE_HARD_TTL_MS=60000` serve immediately while one deduplicated background refresh updates `catalog-pricing`. Five hundred concurrent requests on a cold key execute one detached (`context.WithoutCancel`, `2s` deadline) upstream `GetGame` RPC (`X-Depot-Cache: COALESCED`) so an early caller disconnect never aborts `499` coalesced peers.
+- Independent enrichment shedding and static SPA hardening: `GetGame` fetches the four secondary widgets (`recommendations`, `reviews`, `activity_feed`, `player_counts`) in bounded parallel sub-contexts (`150 ms` deadline). Tripped breakers skip the RPC, set `bff_circuit_breaker_state{widget}=1`, list the widget in `X-Depot-Shed-Flags`, and clear immediately via `CurrentSnapshot` once cooldown expires or operator flags reset. Static SPA serving enforces `filepath.Rel` root confinement with `Cache-Control: immutable` on hashed `/assets/*` bundles and `no-cache` on `index.html`.
 - Header-targeted dark launches: requests carrying `X-Depot-Preview-Group: insiders` evaluate `dark_launch.bundle_pricing == true` via OpenFeature without changing pod state.
 
 ## Failure Modes and Drain Behavior

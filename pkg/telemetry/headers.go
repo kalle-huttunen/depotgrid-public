@@ -2,8 +2,10 @@ package telemetry
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -21,7 +23,18 @@ const (
 	HeaderCache        = "X-Depot-Cache"
 	HeaderTraceID      = "X-Depot-Trace-Id"
 	HeaderPreviewGroup = "X-Depot-Preview-Group"
+	HeaderOperatorCode = "X-Depot-Operator-Code"
 )
+
+// VerifyOperatorCode performs a constant-time check of an administrative operator header.
+func VerifyOperatorCode(provided, expected string) bool {
+	exp := strings.TrimSpace(expected)
+	got := strings.TrimSpace(provided)
+	if exp == "" || got == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(exp)) == 1
+}
 
 // HopRecord captures one service hop for the storefront Hop Inspector drawer and SSE feed.
 type HopRecord struct {

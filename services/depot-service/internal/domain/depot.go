@@ -20,6 +20,8 @@ var (
 	ErrBuildNotFound = errors.New("published build not found for channel")
 	// ErrMissingUploadedChunk indicates PublishBuild referenced a chunk absent from depot_chunks.
 	ErrMissingUploadedChunk = errors.New("manifest references chunk absent from depot storage")
+	// ErrUnauthorizedOperator indicates a mutating depot administrative call lacked valid operator credentials.
+	ErrUnauthorizedOperator = errors.New("operator authorization code missing or invalid")
 )
 
 // Entitlement represents a granted player game license joined with latest build metadata.
@@ -79,13 +81,18 @@ func ObjectKeyForChunk(chunkSHA256 string) (string, error) {
 func VerifyActivePublishSignature(canonicalJSON, signatureHex string, keys []SigningKey, now time.Time) (chunker.Manifest, string, error) {
 	var m chunker.Manifest
 	if err := json.Unmarshal([]byte(canonicalJSON), &m); err != nil {
-		return chunker.Manifest{}, "", fmt.Errorf("%w: decode manifest json: %v", ErrInvalidDepotInput, err)
+		return chunker.Manifest{}, "", fmt.Errorf("%w: decode manifest json: %w", ErrInvalidDepotInput, err)
 	}
 	if m.GameID == "" || m.BuildVersion == "" || m.SigningKeyID == "" {
 		return chunker.Manifest{}, "", ErrInvalidDepotInput
 	}
 	if m.Channel == "" {
 		m.Channel = "stable"
+	}
+	for _, f := range m.Files {
+		if err := chunker.ValidateSafeRelativePath(f.RelativePath); err != nil {
+			return chunker.Manifest{}, "", err
+		}
 	}
 
 	var activeOnly []chunker.TrustedKey

@@ -8,6 +8,8 @@ import (
 	"os"
 
 	"depotgrid/gen/go/depotgrid/v1/depotgridv1connect"
+	"depotgrid/pkg/idempotency"
+	"depotgrid/pkg/outbox"
 	"depotgrid/pkg/s3presign"
 	"depotgrid/services/depot-service/internal/adapters"
 	"depotgrid/services/depot-service/internal/api"
@@ -28,12 +30,19 @@ type Harness struct {
 func Start(ctx context.Context, pool *pgxpool.Pool, js nats.JetStreamContext, presigner *s3presign.Presigner) (*Harness, error) {
 	repo := adapters.NewPostgresDepotRepo(pool)
 	reg := prometheus.NewRegistry()
-	consumer := adapters.NewOrderConsumer(js, repo, slog.New(slog.NewTextHandler(os.Stdout, nil)), reg, "stable", 4)
+	uid, _ := idempotency.NewUUID()
+	consumerName := "depot-harness-" + uid[:8]
+	consumer := adapters.NewOrderConsumer(js, repo, slog.New(slog.NewTextHandler(os.Stdout, nil)), reg, "stable", 4).
+		WithIsolatedConsumer(consumerName)
 	if err := consumer.Start(ctx); err != nil {
 		return nil, err
 	}
+	go func() {
+		<-ctx.Done()
+		_ = js.DeleteConsumer(outbox.StreamOrders, consumerName)
+	}()
 	svc := app.NewService(repo, presigner, nil)
-	rpcPath, rpcHandler := depotgridv1connect.NewDepotServiceHandler(api.NewHandler(svc))
+	rpcPath, rpcHandler := depotgridv1connect.NewDepotServiceHandler(api.NewHandler(svc, "local-dev-operator"))
 	mux := http.NewServeMux()
 	mux.Handle(rpcPath, rpcHandler)
 	return &Harness{

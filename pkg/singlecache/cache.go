@@ -3,6 +3,7 @@ package singlecache
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -24,10 +25,11 @@ type cachedEnvelope struct {
 
 // Cache provides Redis read-through caching with singleflight stampede coalescing.
 type Cache struct {
-	rdb     *redis.Client
-	softTTL time.Duration
-	hardTTL time.Duration
-	group   singleflight.Group
+	rdb        *redis.Client
+	softTTL    time.Duration
+	hardTTL    time.Duration
+	group      singleflight.Group
+	refreshing sync.Map
 }
 
 // New creates a stampede-safe read-through cache. When rdb is nil, singleflight coalescing still operates in-process.
@@ -52,12 +54,14 @@ func (c *Cache) GetOrLoad(ctx context.Context, key string, loader func(context.C
 			if json.Unmarshal(raw, &env) == nil && len(env.Payload) > 0 {
 				age := time.Since(time.UnixMilli(env.StoredAtUnixMs))
 				if age > c.softTTL {
-					// Background stale-while-revalidate refresh via singleflight
-					go func() {
-						bgCtx, bgCancel := context.WithTimeout(context.Background(), 2*time.Second)
-						defer bgCancel()
-						_, _, _ = c.loadSingleflight(bgCtx, key, loader)
-					}()
+					if _, busy := c.refreshing.LoadOrStore(key, struct{}{}); !busy {
+						go func() {
+							defer c.refreshing.Delete(key)
+							bgCtx, bgCancel := context.WithTimeout(context.Background(), 2*time.Second)
+							defer bgCancel()
+							_, _, _ = c.loadSingleflight(bgCtx, key, loader)
+						}()
+					}
 				}
 				return env.Payload, OutcomeHit, nil
 			}
@@ -82,7 +86,11 @@ func (c *Cache) GetOrLoad(ctx context.Context, key string, loader func(context.C
 
 func (c *Cache) loadSingleflight(ctx context.Context, key string, loader func(context.Context) ([]byte, error)) ([]byte, bool, error) {
 	val, err, shared := c.group.Do(key, func() (any, error) {
-		payload, loadErr := loader(ctx)
+		// Detach leader request cancellation so one aborted client socket does not fail coalesced followers.
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+
+		payload, loadErr := loader(loadCtx)
 		if loadErr != nil {
 			return nil, loadErr
 		}
@@ -92,15 +100,18 @@ func (c *Cache) loadSingleflight(ctx context.Context, key string, loader func(co
 				Payload:        payload,
 			})
 			if mErr == nil {
-				wCtx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+				wCtx, wCancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 				_ = c.rdb.Set(wCtx, key, envBytes, c.hardTTL).Err()
-				cancel()
+				wCancel()
 			}
 		}
 		return payload, nil
 	})
 	if err != nil {
 		return nil, shared, err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, shared, ctxErr
 	}
 	return val.([]byte), shared, nil
 }

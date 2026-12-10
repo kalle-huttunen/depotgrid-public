@@ -94,10 +94,13 @@ install_from_github_checksums "buf" \
   "https://github.com/bufbuild/buf/releases/download/v1.47.2/sha256.txt" \
   "buf-Linux-x86_64" "buf-Linux-x86_64"
 
+if [[ -x "$TOOLS_DIR/golangci-lint" ]] && ! "$TOOLS_DIR/golangci-lint" --version 2>/dev/null | grep -q "2.16.0"; then
+  rm -f "$TOOLS_DIR/golangci-lint"
+fi
 install_from_github_checksums "golangci-lint" \
-  "https://github.com/golangci/golangci-lint/releases/download/v1.62.2/golangci-lint-1.62.2-linux-amd64.tar.gz" \
-  "https://github.com/golangci/golangci-lint/releases/download/v1.62.2/golangci-lint-1.62.2-checksums.txt" \
-  "golangci-lint-1.62.2-linux-amd64.tar.gz" "golangci-lint-1.62.2-linux-amd64/golangci-lint"
+  "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz" \
+  "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-checksums.txt" \
+  "golangci-lint-2.16.0-linux-amd64.tar.gz" "golangci-lint-2.16.0-linux-amd64/golangci-lint"
 
 install_from_github_checksums "kubeconform" \
   "https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz" \

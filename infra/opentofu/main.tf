@@ -120,3 +120,48 @@ resource "aws_iam_policy" "depot_presigner" {
   name   = "${local.name_prefix}-depot-presigner"
   policy = data.aws_iam_policy_document.depot_presigner.json
 }
+
+resource "aws_security_group" "ledger_postgres" {
+  name        = "${local.name_prefix}-ledger-pg"
+  description = "Restrict PostgreSQL 16 ledger ingress to private cluster subnets"
+  vpc_id      = aws_vpc.cluster.id
+
+  ingress {
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = aws_subnet.private[*].cidr_block
+  }
+}
+
+resource "aws_db_subnet_group" "ledger" {
+  name       = "${local.name_prefix}-ledger-subnets"
+  subnet_ids = aws_subnet.private[*].id
+}
+
+resource "aws_db_instance" "ledger" {
+  identifier                      = "${local.name_prefix}-ledger"
+  engine                          = "postgres"
+  engine_version                  = "16"
+  instance_class                  = var.postgres_instance_class
+  allocated_storage               = 50
+  max_allocated_storage           = 200
+  storage_type                    = "gp3"
+  storage_encrypted               = true
+  kms_key_id                      = aws_kms_key.depot.arn
+  db_name                         = "depotgrid"
+  username                        = "depotgrid_admin"
+  manage_master_user_password     = true
+  master_user_secret_kms_key_id   = aws_kms_key.depot.arn
+  multi_az                        = true
+  db_subnet_group_name            = aws_db_subnet_group.ledger.name
+  vpc_security_group_ids          = [aws_security_group.ledger_postgres.id]
+  publicly_accessible             = false
+  backup_retention_period         = 14
+  deletion_protection             = true
+  skip_final_snapshot             = false
+  final_snapshot_identifier       = "${local.name_prefix}-ledger-final"
+  copy_tags_to_snapshot           = true
+  auto_minor_version_upgrade      = true
+  enabled_cloudwatch_logs_exports = ["postgresql"]
+}

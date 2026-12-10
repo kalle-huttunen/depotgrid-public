@@ -21,15 +21,16 @@ import (
 
 // Router serves REST JSON endpoints, the SSE telemetry feed, and built React SPA assets.
 type Router struct {
-	svc        *app.Service
-	hub        *app.SSEHub
-	flags      *featureflags.Client
-	webDistDir string
+	svc          *app.Service
+	hub          *app.SSEHub
+	flags        *featureflags.Client
+	webDistDir   string
+	operatorCode string
 }
 
 // NewRouter constructs the web-bff HTTP route handler.
-func NewRouter(svc *app.Service, hub *app.SSEHub, flags *featureflags.Client, webDistDir string) *Router {
-	return &Router{svc: svc, hub: hub, flags: flags, webDistDir: webDistDir}
+func NewRouter(svc *app.Service, hub *app.SSEHub, flags *featureflags.Client, webDistDir, operatorCode string) *Router {
+	return &Router{svc: svc, hub: hub, flags: flags, webDistDir: webDistDir, operatorCode: operatorCode}
 }
 
 // Register mounts all /api/v1/* endpoints and the SPA fallback onto mux.
@@ -185,8 +186,8 @@ func (rt *Router) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-func (rt *Router) handleTelemetrySnapshot(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, rt.hub.Latest())
+func (rt *Router) handleTelemetrySnapshot(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, rt.svc.CurrentSnapshot(r.Context()))
 }
 
 func (rt *Router) handleTelemetryStream(w http.ResponseWriter, r *http.Request) {
@@ -223,6 +224,10 @@ func (rt *Router) handleTelemetryStream(w http.ResponseWriter, r *http.Request) 
 }
 
 func (rt *Router) handleSetOperatorFlag(w http.ResponseWriter, r *http.Request) {
+	if !telemetry.VerifyOperatorCode(r.Header.Get(telemetry.HeaderOperatorCode), rt.operatorCode) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "operator authorization code missing or invalid"})
+		return
+	}
 	if rt.flags == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "featureflags unavailable"})
 		return
@@ -239,6 +244,7 @@ func (rt *Router) handleSetOperatorFlag(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	rt.svc.BroadcastRefreshedTelemetry(r.Context())
 	writeJSON(w, http.StatusOK, map[string]string{"key": body.Key, "value": body.Value})
 }
 
@@ -255,13 +261,31 @@ func (rt *Router) handleSPA(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"service": "depotgrid-web-bff", "status": "ok"})
 		return
 	}
-	cleanRel := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
-	candidate := filepath.Join(rt.webDistDir, cleanRel)
-	if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-		http.ServeFile(w, r, candidate)
+	baseDir, err := filepath.Abs(rt.webDistDir)
+	if err != nil {
+		http.Error(w, "invalid static directory", http.StatusInternalServerError)
 		return
 	}
-	http.ServeFile(w, r, filepath.Join(rt.webDistDir, "index.html"))
+	cleanRel := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+	if cleanRel != "." && cleanRel != "" {
+		candidate := filepath.Join(baseDir, cleanRel)
+		relCheck, relErr := filepath.Rel(baseDir, candidate)
+		if relErr != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+			http.Error(w, "forbidden path", http.StatusForbidden)
+			return
+		}
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			if strings.HasPrefix(filepath.ToSlash(relCheck), "assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
+			http.ServeFile(w, r, candidate)
+			return
+		}
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, filepath.Join(baseDir, "index.html"))
 }
 
 func setBFFHeaders(w http.ResponseWriter, cacheOutcome string, shed []string) {
@@ -292,7 +316,7 @@ func writeConnectError(w http.ResponseWriter, err error) {
 			status = http.StatusBadRequest
 		case connect.CodeFailedPrecondition:
 			status = http.StatusUnprocessableEntity
-		case connect.CodeAlreadyExists:
+		case connect.CodeAlreadyExists, connect.CodeAborted:
 			status = http.StatusConflict
 		case connect.CodePermissionDenied:
 			status = http.StatusForbidden

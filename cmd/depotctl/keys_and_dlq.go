@@ -14,6 +14,7 @@ import (
 	"depotgrid/gen/go/depotgrid/v1/depotgridv1connect"
 	"depotgrid/pkg/chunker"
 	"depotgrid/pkg/outbox"
+	"depotgrid/pkg/telemetry"
 
 	"connectrpc.com/connect"
 	"github.com/nats-io/nats.go"
@@ -29,6 +30,7 @@ func runKeygen(ctx context.Context, args []string) error {
 	graceSec := fs.Int("grace-seconds", 3600, "grace window seconds for outgoing active key")
 	retireID := fs.String("retire", "", "key ID to mark retired")
 	outPath := fs.String("out", "", "file path to write new hex private key")
+	opCode := fs.String("operator-code", "", "operator authorization code (or DEPOT_OPERATOR_CODE)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -64,12 +66,14 @@ func runKeygen(ctx context.Context, args []string) error {
 		newPub = pubHex
 	}
 
-	resp, err := cli.RotateSigningKey(ctx, connect.NewRequest(&depotgridv1.RotateSigningKeyRequest{
+	rotReq := connect.NewRequest(&depotgridv1.RotateSigningKeyRequest{
 		NewKeyId:        *keyID,
 		NewPublicKeyHex: newPub,
 		GraceSeconds:    int32(*graceSec),
 		RetireKeyId:     *retireID,
-	}))
+	})
+	rotReq.Header().Set(telemetry.HeaderOperatorCode, resolveOperatorCode(*opCode))
+	resp, err := cli.RotateSigningKey(ctx, rotReq)
 	if err != nil {
 		return err
 	}

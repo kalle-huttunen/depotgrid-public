@@ -62,7 +62,7 @@ jobs:
         with:
           input: proto
 
-      - name: Run Go vet and race-enabled unit + integration tests
+      - name: Run Go vet, golangci-lint, and race-enabled unit + integration tests
         env:
           DATABASE_URL: postgres://depotgrid:local_compose_only@127.0.0.1:5436/depotgrid?sslmode=disable
           REDIS_ADDR: 127.0.0.1:6381
@@ -72,7 +72,9 @@ jobs:
           MINIO_ACCESS_KEY: depotgrid_local
           MINIO_SECRET_KEY: local_compose_only
         run: |
+          curl -fsSL https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz | tar -xz -C /tmp
           go vet ./...
+          /tmp/golangci-lint-2.16.0-linux-amd64/golangci-lint run ./...
           go test -race -count=1 ./pkg/... ./cmd/... ./services/...
 
   frontend:
@@ -113,8 +115,10 @@ jobs:
         run: |
           kubectl kustomize gitops/clusters/k3d-local >/dev/null
           kubectl kustomize gitops/clusters/prod-reference >/dev/null
+          kubectl kustomize gitops/platform/observability >/dev/null
           curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz
-          kubectl kustomize gitops/clusters/k3d-local | ./kubeconform -skip CustomResourceDefinition,Rollout,AnalysisTemplate,EnvoyProxy,GatewayClass,Gateway,HTTPRoute,ScaledObject,ClusterPolicy -strict -summary
-          kubectl kustomize gitops/clusters/prod-reference | ./kubeconform -skip CustomResourceDefinition,Rollout,AnalysisTemplate,EnvoyProxy,GatewayClass,Gateway,HTTPRoute,ScaledObject,ClusterPolicy -strict -summary
+          kubectl kustomize gitops/clusters/k3d-local | ./kubeconform -skip CustomResourceDefinition,Rollout,AnalysisTemplate,EnvoyProxy,GatewayClass,Gateway,HTTPRoute,BackendTrafficPolicy,ScaledObject,ClusterPolicy -strict -summary
+          kubectl kustomize gitops/clusters/prod-reference | ./kubeconform -skip CustomResourceDefinition,Rollout,AnalysisTemplate,EnvoyProxy,GatewayClass,Gateway,HTTPRoute,BackendTrafficPolicy,ScaledObject,ClusterPolicy -strict -summary
+          kubectl kustomize gitops/platform/observability | ./kubeconform -strict -summary
           curl -fsSL https://github.com/kyverno/kyverno/releases/download/v1.13.0/kyverno-cli_v1.13.0_linux_x86_64.tar.gz | tar -xz kyverno
           ./kyverno apply gitops/platform/kyverno-policies.yaml --resource gitops/apps/base/

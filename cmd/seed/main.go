@@ -148,7 +148,7 @@ ON CONFLICT (id) DO UPDATE SET discount_percent = EXCLUDED.discount_percent, sta
 
 		activities := []map[string]any{
 			{"id": "act-1-" + g.Slug, "kind": "patch", "summary": "Build 1.4.2 FastCDC delta manifest published with Zstd chunk compression.", "published_at_unix_ms": now.Add(-6 * time.Hour).UnixMilli()},
-			{"id": "act-2-" + g.Slug, "kind": "note", "summary": "Regional Linux and SteamOS shader pre-cache layout verified.", "published_at_unix_ms": now.Add(-48 * time.Hour).UnixMilli()},
+			{"id": "act-2-" + g.Slug, "kind": "note", "summary": "Regional Linux and Vulkan shader pre-cache layout verified.", "published_at_unix_ms": now.Add(-48 * time.Hour).UnixMilli()},
 		}
 		actJSON, _ := json.Marshal(activities)
 		const enrichSQL = `
@@ -211,6 +211,17 @@ ON CONFLICT (key_id) DO NOTHING`
 	return pubHex, privHex, nil
 }
 
+func makeDeterministicPayload(size int, baseSeed uint64) []byte {
+	payload := make([]byte, size)
+	for off := 0; off < len(payload); off += 32 {
+		var blk [8]byte
+		binary.LittleEndian.PutUint64(blk[:], baseSeed+uint64(off))
+		sum := sha256.Sum256(blk[:])
+		copy(payload[off:], sum[:])
+	}
+	return payload
+}
+
 func seedInitialDepotBuild(ctx context.Context, pool *pgxpool.Pool, privHex string) error {
 	presigner, err := s3presign.New(s3presign.Config{
 		InternalEndpoint: envOr("MINIO_ENDPOINT", "127.0.0.1:8510"),
@@ -226,80 +237,95 @@ func seedInitialDepotBuild(ctx context.Context, pool *pgxpool.Pool, privHex stri
 		return err
 	}
 
-	tmpDir, err := os.MkdirTemp("", "depotgrid-seed-build-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
+	// Shared runtime pack across all 8 titles demonstrates cross-game FastCDC content-addressed deduplication.
+	sharedEngine := makeDeterministicPayload(640*1024, 4200)
+	uploaded := make(map[string]bool)
 
-	payload := make([]byte, 1600*1024)
-	for off := 0; off < len(payload); off += 32 {
-		var blk [8]byte
-		binary.LittleEndian.PutUint64(blk[:], uint64(4200+off))
-		sum := sha256.Sum256(blk[:])
-		copy(payload[off:], sum[:])
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "frostline-core.pak"), payload, 0o644); err != nil {
-		return err
-	}
+	for idx, g := range fictionalGames {
+		gameDir, dirErr := os.MkdirTemp("", "depotgrid-seed-"+g.Slug+"-*")
+		if dirErr != nil {
+			return dirErr
+		}
+		if err := os.WriteFile(filepath.Join(gameDir, "common-runtime.pak"), sharedEngine, 0o644); err != nil {
+			_ = os.RemoveAll(gameDir)
+			return err
+		}
+		packName := g.Slug + "-core.pak"
+		if g.ID == "game-frostline-express" {
+			packName = "frostline-core.pak"
+		}
+		gamePayload := makeDeterministicPayload(960*1024, uint64(10000+idx*4096))
+		if err := os.WriteFile(filepath.Join(gameDir, packName), gamePayload, 0o644); err != nil {
+			_ = os.RemoveAll(gameDir)
+			return err
+		}
 
-	sliced, err := chunker.SliceDirectory(tmpDir)
-	if err != nil {
-		return err
-	}
+		sliced, sliceErr := chunker.SliceDirectory(gameDir)
+		_ = os.RemoveAll(gameDir)
+		if sliceErr != nil {
+			return sliceErr
+		}
 
-	for hash, ch := range sliced.UniqueChunks {
-		objKey := "chunks/" + hash[:2] + "/" + hash + ".zst"
-		putURL, pErr := presigner.PresignPut(ctx, objKey)
-		if pErr != nil {
-			return pErr
-		}
-		req, rErr := http.NewRequestWithContext(ctx, http.MethodPut, putURL, bytes.NewReader(ch.CompressedData))
-		if rErr != nil {
-			return rErr
-		}
-		resp, doErr := http.DefaultClient.Do(req)
-		if doErr != nil {
-			return doErr
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			return fmt.Errorf("upload seed chunk status %d", resp.StatusCode)
-		}
-		const chunkSQL = `
+		for hash, ch := range sliced.UniqueChunks {
+			if uploaded[hash] {
+				continue
+			}
+			objKey := "chunks/" + hash[:2] + "/" + hash + ".zst"
+			putURL, pErr := presigner.PresignPut(ctx, objKey)
+			if pErr != nil {
+				return pErr
+			}
+			req, rErr := http.NewRequestWithContext(ctx, http.MethodPut, putURL, bytes.NewReader(ch.CompressedData))
+			if rErr != nil {
+				return rErr
+			}
+			resp, doErr := http.DefaultClient.Do(req)
+			if doErr != nil {
+				return doErr
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode >= 300 {
+				return fmt.Errorf("upload seed chunk status %d", resp.StatusCode)
+			}
+			const chunkSQL = `
 INSERT INTO depot_chunks (chunk_sha256, compressed_sha256, uncompressed_bytes, compressed_bytes, object_key)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (chunk_sha256) DO NOTHING`
-		if _, err := pool.Exec(ctx, chunkSQL, ch.ChunkSHA256, ch.CompressedSHA256, ch.UncompressedBytes, ch.CompressedBytes, objKey); err != nil {
+			if _, err := pool.Exec(ctx, chunkSQL, ch.ChunkSHA256, ch.CompressedSHA256, ch.UncompressedBytes, ch.CompressedBytes, objKey); err != nil {
+				return err
+			}
+			uploaded[hash] = true
+		}
+
+		manifest := chunker.Manifest{
+			GameID:          g.ID,
+			Channel:         "stable",
+			BuildVersion:    "1.4.2",
+			SigningKeyID:    "k1",
+			TotalBytes:      sliced.TotalBytes,
+			ChunkCount:      len(sliced.UniqueChunks),
+			CreatedAtUnixMs: time.Now().UTC().UnixMilli(),
+			Files:           sliced.Files,
+		}
+		canonical, mSHA, cErr := manifest.CanonicalJSON()
+		if cErr != nil {
+			return cErr
+		}
+		sigHex, sErr := chunker.SignCanonicalManifest(privHex, canonical)
+		if sErr != nil {
+			return sErr
+		}
+
+		buildID := "build-" + g.Slug + "-142"
+		const buildSQL = `
+INSERT INTO depot_builds (id, game_id, channel, build_version, signing_key_id, manifest_json, manifest_sha256, signature_hex, total_bytes, chunk_count)
+VALUES ($1, $2, 'stable', '1.4.2', 'k1', $3, $4, $5, $6, $7)
+ON CONFLICT (game_id, channel, build_version) DO NOTHING`
+		if _, err := pool.Exec(ctx, buildSQL, buildID, g.ID, canonical, mSHA, sigHex, manifest.TotalBytes, manifest.ChunkCount); err != nil {
 			return err
 		}
 	}
-
-	manifest := chunker.Manifest{
-		GameID:          "game-frostline-express",
-		Channel:         "stable",
-		BuildVersion:    "1.4.2",
-		SigningKeyID:    "k1",
-		TotalBytes:      sliced.TotalBytes,
-		ChunkCount:      len(sliced.UniqueChunks),
-		CreatedAtUnixMs: time.Now().UTC().UnixMilli(),
-		Files:           sliced.Files,
-	}
-	canonical, mSHA, err := manifest.CanonicalJSON()
-	if err != nil {
-		return err
-	}
-	sigHex, err := chunker.SignCanonicalManifest(privHex, canonical)
-	if err != nil {
-		return err
-	}
-
-	const buildSQL = `
-INSERT INTO depot_builds (id, game_id, channel, build_version, signing_key_id, manifest_json, manifest_sha256, signature_hex, total_bytes, chunk_count)
-VALUES ('build-frostline-142', 'game-frostline-express', 'stable', '1.4.2', 'k1', $1, $2, $3, $4, $5)
-ON CONFLICT (game_id, channel, build_version) DO NOTHING`
-	_, err = pool.Exec(ctx, buildSQL, canonical, mSHA, sigHex, manifest.TotalBytes, manifest.ChunkCount)
-	return err
+	return nil
 }
 
 func envOr(key, fallback string) string {

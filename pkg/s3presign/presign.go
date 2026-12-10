@@ -113,3 +113,12 @@ func (p *Presigner) PresignGet(ctx context.Context, objectKey string) (string, e
 	}
 	return u.String(), nil
 }
+
+// StatChunk verifies objectKey exists in object storage via HeadObject and returns its byte size.
+func (p *Presigner) StatChunk(ctx context.Context, objectKey string) (int64, error) {
+	info, err := p.internalClient.StatObject(ctx, p.bucket, objectKey, minio.StatObjectOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("stat object %s: %w", objectKey, err)
+	}
+	return info.Size, nil
+}

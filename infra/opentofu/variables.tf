@@ -27,3 +27,9 @@ variable "depot_chunk_expiration_days" {
   type        = number
   default     = 3
 }
+
+variable "postgres_instance_class" {
+  description = "Multi-AZ RDS PostgreSQL 16 instance class for the double-entry commerce ledger."
+  type        = string
+  default     = "db.t4g.medium"
+}

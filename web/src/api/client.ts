@@ -125,6 +125,25 @@ export function fetchWallet(
   );
 }
 
+export function creditDemoWallet(
+  amountCents = 5000,
+  accountId = "acct-player-01",
+  insidersCohort = false,
+): Promise<{ wallet: WalletInfo; hops: HopRecord[] }> {
+  return apiFetch<{ wallet: WalletInfo; hops: HopRecord[] }>(
+    "/api/v1/wallet/credit",
+    insidersCohort,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        account_id: accountId,
+        amount_cents: amountCents,
+      }),
+    },
+  );
+}
+
 export function submitCheckout(
   input: {
     accountId: string;

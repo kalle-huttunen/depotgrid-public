@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -21,7 +24,45 @@ var (
 	ErrUntrustedSigningKey = errors.New("manifest signing key is untrusted, retired, or expired")
 	// ErrInvalidSignature indicates the Ed25519 signature failed verification.
 	ErrInvalidSignature = errors.New("manifest ed25519 signature verification failed")
+	// ErrUnsafeManifestPath indicates a manifest file entry attempted directory traversal or rooted paths.
+	ErrUnsafeManifestPath = errors.New("manifest relative_path escapes target directory")
 )
+
+// ValidateSafeRelativePath ensures rel is a normalized forward-slash relative path within a build root.
+func ValidateSafeRelativePath(rel string) error {
+	if rel == "" || strings.ContainsRune(rel, '\x00') || strings.Contains(rel, "\\") {
+		return fmt.Errorf("%w: %q", ErrUnsafeManifestPath, rel)
+	}
+	if strings.HasPrefix(rel, "/") || filepath.IsAbs(rel) {
+		return fmt.Errorf("%w: rooted path %q", ErrUnsafeManifestPath, rel)
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("%w: invalid segment in %q", ErrUnsafeManifestPath, rel)
+		}
+	}
+	if cleaned := path.Clean(rel); cleaned != rel || cleaned == "." || strings.HasPrefix(cleaned, "../") {
+		return fmt.Errorf("%w: non-canonical path %q", ErrUnsafeManifestPath, rel)
+	}
+	return nil
+}
+
+// ResolveConfinedPath validates rel and verifies the joined OS path remains strictly inside targetDir.
+func ResolveConfinedPath(targetDir, rel string) (string, error) {
+	if err := ValidateSafeRelativePath(rel); err != nil {
+		return "", err
+	}
+	absRoot, err := filepath.Abs(targetDir)
+	if err != nil {
+		return "", err
+	}
+	dest := filepath.Join(absRoot, filepath.FromSlash(rel))
+	relCheck, err := filepath.Rel(absRoot, dest)
+	if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: %q escapes %q", ErrUnsafeManifestPath, rel, absRoot)
+	}
+	return dest, nil
+}
 
 // ChunkRef references one content-addressed chunk inside a file manifest.
 type ChunkRef struct {

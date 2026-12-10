@@ -130,4 +130,17 @@ spec:
       readinessProbe: { httpGet: { path: /health/ready, port: 8080 } }
 "
 
-echo "PASS: drill-policy-gate verified Kyverno blocked all 4 supply-chain and runtime violations"
+echo "[drill-policy-gate] 5/5 testing unlabeled rogue pod bypass prevention..."
+assert_rejected "unlabeled rogue pod" '
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rogue-unlabeled
+  namespace: depotgrid
+spec:
+  containers:
+    - name: shell
+      image: busybox:1.36.1
+'
+
+echo "PASS: drill-policy-gate verified Kyverno blocked all 5 supply-chain, runtime, and label-omission violations"

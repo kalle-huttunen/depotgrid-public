@@ -303,6 +303,114 @@ data:
         access: proxy
         url: http://tempo.depotgrid-obs.svc.cluster.local:3200
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+  namespace: depotgrid-obs
+data:
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: depotgrid
+        orgId: 1
+        folder: DepotGrid
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-depotgrid
+  namespace: depotgrid-obs
+data:
+  depotgrid-slo-overview.json: |
+    {
+      "uid": "depotgrid-slo-overview",
+      "title": "DepotGrid SLO, Shedding & FastCDC Overview",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "5s",
+      "time": { "from": "now-15m", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "timeseries",
+          "title": "RPC Throughput by Service & Track (req/s)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (service, track) (rate(depotgrid_rpc_requests_total[1m]))",
+              "legendFormat": "{{service}} ({{track}})"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Checkout p95 Latency vs 250ms SLO (s)",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le, track) (rate(commerce_checkout_duration_seconds_bucket[1m])))",
+              "legendFormat": "p95 {{track}}"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Checkout 99.9% SLO Error-Budget Burn Ratios (14.4x / 6x)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "depotgrid:checkout_error_ratio:rate5m / 0.001",
+              "legendFormat": "5m burn multiple (14.4x page gate)"
+            },
+            {
+              "refId": "B",
+              "expr": "depotgrid:checkout_error_ratio:rate30m / 0.001",
+              "legendFormat": "30m burn multiple (6.0x ticket gate)"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "BFF Circuit Breakers, Coalesced Reads & FastCDC Dedup Saved",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (widget) (bff_circuit_breaker_state)",
+              "legendFormat": "breaker:{{widget}}"
+            },
+            {
+              "refId": "B",
+              "expr": "sum(bff_singleflight_coalesced_requests_total)",
+              "legendFormat": "coalesced_reads"
+            },
+            {
+              "refId": "C",
+              "expr": "sum(depot_chunk_dedup_bytes_saved_total)",
+              "legendFormat": "dedup_bytes_saved"
+            },
+            {
+              "refId": "D",
+              "expr": "max(commerce_ledger_imbalance_total)",
+              "legendFormat": "ledger_imbalance"
+            }
+          ]
+        }
+      ]
+    }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -338,10 +446,20 @@ spec:
           volumeMounts:
             - name: datasources
               mountPath: /etc/grafana/provisioning/datasources
+            - name: dashboards-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
       volumes:
         - name: datasources
           configMap:
             name: grafana-datasources
+        - name: dashboards-provider
+          configMap:
+            name: grafana-dashboards-provider
+        - name: dashboards
+          configMap:
+            name: grafana-dashboard-depotgrid
 ---
 apiVersion: v1
 kind: Service

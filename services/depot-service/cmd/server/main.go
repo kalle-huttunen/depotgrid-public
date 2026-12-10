@@ -104,7 +104,7 @@ func main() {
 	}
 
 	svc := app.NewService(repo, presigner, dedupMetrics)
-	rpcPath, rpcHandler := depotgridv1connect.NewDepotServiceHandler(api.NewHandler(svc))
+	rpcPath, rpcHandler := depotgridv1connect.NewDepotServiceHandler(api.NewHandler(svc, envOr("DEPOT_OPERATOR_CODE", "local-dev-operator")))
 
 	coord := health.NewCoordinator(func(pCtx context.Context) error {
 		return pool.Ping(pCtx)

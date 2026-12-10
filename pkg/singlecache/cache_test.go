@@ -48,3 +48,49 @@ func TestSingleflightCoalescesFiveHundredConcurrentStampedeReads(t *testing.T) {
 		t.Fatalf("expected shared singleflight callers to report COALESCED")
 	}
 }
+
+func TestLeaderContextCancellationDoesNotAbortCoalescedFollowers(t *testing.T) {
+	cache := New(nil, 5*time.Second, 60*time.Second)
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	loader := func(lCtx context.Context) ([]byte, error) {
+		close(started)
+		select {
+		case <-lCtx.Done():
+			return nil, lCtx.Err()
+		case <-release:
+			return []byte(`{"ok":true}`), nil
+		}
+	}
+
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		_, _, err := cache.GetOrLoad(leaderCtx, "k1", loader)
+		if err == nil {
+			t.Errorf("expected canceled leader caller to receive context error")
+		}
+	}()
+
+	<-started
+	var followerBody []byte
+	var followerErr error
+	go func() {
+		defer wg.Done()
+		followerBody, _, followerErr = cache.GetOrLoad(context.Background(), "k1", loader)
+	}()
+
+	time.Sleep(10 * time.Millisecond)
+	cancelLeader()
+	time.Sleep(10 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if followerErr != nil || string(followerBody) != `{"ok":true}` {
+		t.Fatalf("expected follower to succeed after leader disconnect, got err=%v body=%q", followerErr, string(followerBody))
+	}
+}

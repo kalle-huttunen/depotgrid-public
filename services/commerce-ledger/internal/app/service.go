@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,7 +98,12 @@ func (s *Service) Checkout(ctx context.Context, in CheckoutInput) (domain.OrderR
 		return domain.OrderReceipt{}, err
 	}
 
-	hashParts := append([]string{in.AccountID, region, plan.PaymentMethod}, sortedIDs...)
+	hashParts := append([]string{
+		in.AccountID,
+		region,
+		plan.PaymentMethod,
+		strconv.FormatBool(in.ApplyBundlePreview),
+	}, sortedIDs...)
 	reqHash := idempotency.HashRequest(hashParts...)
 
 	receipt, err := s.repo.ExecuteAtomicCheckout(ctx, reqHash, plan, func(cCtx context.Context) (string, error) {
@@ -104,7 +111,10 @@ func (s *Service) Checkout(ctx context.Context, in CheckoutInput) (domain.OrderR
 	})
 	if err != nil {
 		status := "error"
-		if err == domain.ErrInsufficientWallet || err == domain.ErrInvalidCheckout {
+		if errors.Is(err, domain.ErrInsufficientWallet) ||
+			errors.Is(err, domain.ErrInvalidCheckout) ||
+			errors.Is(err, idempotency.ErrPayloadMismatch) ||
+			errors.Is(err, idempotency.ErrInProgress) {
 			status = "client_rejected"
 		}
 		s.record(status, plan.PaymentMethod, time.Since(start))

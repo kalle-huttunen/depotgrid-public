@@ -68,6 +68,7 @@ All DepotGrid services are configured strictly via environment variables (Twelve
 | `OUTBOX_POLL_INTERVAL_MS` | `commerce-ledger` | `250` | Poll cadence for unpublished `outbox_events` |
 | `DEPOT_PRESIGN_TTL_SECONDS` | `depot-service` | `300` | Lifetime of pre-signed MinIO `PUT` and `GET` chunk URLs |
 | `DEPOT_DLQ_MAX_DELIVER` | `depot-service` | `4` | Maximum NATS delivery attempts before routing to `commerce.order.dlq.v1` |
+| `DEPOT_OPERATOR_CODE` | `web-bff`, `depot-service`, `depotctl` | `local-dev-operator` | Constant-time verified `X-Depot-Operator-Code` gating `/api/v1/operator/flags`, `PrepareUpload`, `PublishBuild`, and `RotateSigningKey` (ephemeral secret in `k3d`) |
 
 ## OpenFeature Flag Catalog (`pkg/featureflags`)
 

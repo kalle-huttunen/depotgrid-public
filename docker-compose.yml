@@ -137,6 +137,7 @@ services:
       MINIO_BUCKET: depot-chunks
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-depotgrid_local}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-local_compose_only}
+      DEPOT_OPERATOR_CODE: ${DEPOT_OPERATOR_CODE:-local-dev-operator}
     ports:
       - "127.0.0.1:8503:8080"
     mem_limit: 96m
@@ -168,6 +169,7 @@ services:
       CATALOG_RPC_URL: http://catalog-pricing:8080
       COMMERCE_RPC_URL: http://commerce-ledger:8080
       DEPOT_RPC_URL: http://depot-service:8080
+      DEPOT_OPERATOR_CODE: ${DEPOT_OPERATOR_CODE:-local-dev-operator}
     ports:
       - "127.0.0.1:8500:8080"
     mem_limit: 96m

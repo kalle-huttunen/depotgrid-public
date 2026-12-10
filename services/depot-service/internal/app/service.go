@@ -22,10 +22,11 @@ type Repository interface {
 	RotateSigningKey(ctx context.Context, newKeyID, newPubHex string, graceSeconds int32, retireKeyID string) ([]domain.SigningKey, error)
 }
 
-// URLPresigner mints short-lived S3/MinIO PUT and GET URLs.
+// URLPresigner mints short-lived S3/MinIO PUT and GET URLs and verifies object presence.
 type URLPresigner interface {
 	PresignPut(ctx context.Context, objectKey string) (string, error)
 	PresignGet(ctx context.Context, objectKey string) (string, error)
+	StatChunk(ctx context.Context, objectKey string) (int64, error)
 }
 
 // DedupMetrics records bandwidth savings from FastCDC content-addressed deduplication.
@@ -102,7 +103,6 @@ func (s *Service) PrepareUpload(ctx context.Context, gameID string, incoming []d
 	}
 
 	var targets []UploadTarget
-	var toRegister []domain.ChunkRecord
 	var dedupCount int32
 	var dedupBytes int64
 	seen := make(map[string]bool, len(normalized))
@@ -127,19 +127,15 @@ func (s *Service) PrepareUpload(ctx context.Context, gameID string, incoming []d
 			ObjectKey:        ch.ObjectKey,
 			PutURL:           putURL,
 		})
-		toRegister = append(toRegister, ch)
 	}
 
-	if err := s.repo.UpsertChunks(ctx, toRegister); err != nil {
-		return nil, 0, 0, err
-	}
 	if s.metrics != nil && dedupBytes > 0 {
 		s.metrics.AddDedupSavedBytes("stable", dedupBytes)
 	}
 	return targets, dedupCount, dedupBytes, nil
 }
 
-// PublishBuild verifies the active Ed25519 signature and chunk completeness before advancing the channel build.
+// PublishBuild verifies the active Ed25519 signature and confirms every referenced chunk object exists in S3 before registering chunks and advancing the channel build.
 func (s *Service) PublishBuild(ctx context.Context, canonicalJSON, signatureHex string) (string, string, int64, error) {
 	keys, err := s.repo.ListSigningKeys(ctx)
 	if err != nil {
@@ -151,22 +147,47 @@ func (s *Service) PublishBuild(ctx context.Context, canonicalJSON, signatureHex 
 	}
 
 	var referenced []string
-	seen := make(map[string]bool)
+	manifestChunks := make(map[string]domain.ChunkRecord)
 	for _, f := range manifest.Files {
 		for _, ch := range f.Chunks {
-			h := strings.ToLower(ch.ChunkSHA256)
-			if !seen[h] {
-				seen[h] = true
+			objKey, kErr := domain.ObjectKeyForChunk(ch.ChunkSHA256)
+			if kErr != nil {
+				return "", "", 0, kErr
+			}
+			h := strings.ToLower(strings.TrimSpace(ch.ChunkSHA256))
+			if _, ok := manifestChunks[h]; !ok {
 				referenced = append(referenced, h)
+				manifestChunks[h] = domain.ChunkRecord{
+					ChunkSHA256:       h,
+					CompressedSHA256:  strings.ToLower(strings.TrimSpace(ch.CompressedSHA256)),
+					UncompressedBytes: ch.UncompressedBytes,
+					CompressedBytes:   ch.CompressedBytes,
+					ObjectKey:         objKey,
+				}
 			}
 		}
 	}
+
 	existing, err := s.repo.FindExistingChunks(ctx, referenced)
 	if err != nil {
 		return "", "", 0, err
 	}
-	if len(existing) != len(referenced) {
-		return "", "", 0, domain.ErrMissingUploadedChunk
+
+	var toRegister []domain.ChunkRecord
+	for _, h := range referenced {
+		rec := manifestChunks[h]
+		gotSize, statErr := s.presigner.StatChunk(ctx, rec.ObjectKey)
+		if statErr != nil || (rec.CompressedBytes > 0 && gotSize != rec.CompressedBytes) {
+			return "", "", 0, domain.ErrMissingUploadedChunk
+		}
+		if _, already := existing[h]; !already {
+			toRegister = append(toRegister, rec)
+		}
+	}
+	if len(toRegister) > 0 {
+		if err := s.repo.UpsertChunks(ctx, toRegister); err != nil {
+			return "", "", 0, err
+		}
 	}
 
 	uid, err := idempotency.NewUUID()

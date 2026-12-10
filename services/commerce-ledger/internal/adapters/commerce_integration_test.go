@@ -149,6 +149,33 @@ func TestConcurrentIdempotentCheckoutAndBalancedLedgerTrigger(t *testing.T) {
 		t.Fatalf("expected exactly 1 outbox event, got %d (err=%v)", outboxCount, err)
 	}
 
+	// Verify external PSP failure aborts the IN_PROGRESS reservation so a retry succeeds cleanly without double capture.
+	cardHash := idempotency.HashRequest("acct-1", "EU", "simulated_card", "false", "game-karelian-signal")
+	cardPlan, err := domain.BuildCheckoutPlan("ord-card-1", "acct-1", "idem-card-01", domain.PaymentSimulatedCard, items, false, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("card plan: %v", err)
+	}
+	if _, err := repo.ExecuteAtomicCheckout(ctx, cardHash, cardPlan, func(context.Context) (string, error) {
+		return "", fmt.Errorf("simulated PSP timeout")
+	}); err == nil {
+		t.Fatalf("expected PSP failure to return error")
+	}
+	pspCalls := 0
+	cardRec, err := repo.ExecuteAtomicCheckout(ctx, cardHash, cardPlan, func(context.Context) (string, error) {
+		pspCalls++
+		return "psp-sim-01", nil
+	})
+	if err != nil || cardRec.IdempotentReplay || pspCalls != 1 {
+		t.Fatalf("expected clean retry after PSP abort, got rec=%+v calls=%d err=%v", cardRec, pspCalls, err)
+	}
+	replayRec, err := repo.ExecuteAtomicCheckout(ctx, cardHash, cardPlan, func(context.Context) (string, error) {
+		pspCalls++
+		return "psp-sim-02", nil
+	})
+	if err != nil || !replayRec.IdempotentReplay || pspCalls != 1 {
+		t.Fatalf("expected idempotent replay without second PSP call, got replay=%+v calls=%d err=%v", replayRec, pspCalls, err)
+	}
+
 	// Prove the deferred PostgreSQL constraint trigger aborts an unbalanced ledger write.
 	tx, err := pool.Begin(ctx)
 	if err != nil {

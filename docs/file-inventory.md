@@ -20,7 +20,7 @@ One-line-per-file inventory of tracked repository files. Every task that creates
 
 ## CI and GitOps Release Workflows (`.github/workflows/`)
 
-- `.github/workflows/ci.yml`: pull-request pipeline running 500-line file-size gate, SQL expand linter, `buf`, Go race unit + integration tests, React strict TS/Vitest/Vite build, OpenTofu validate, `kubeconform`, and `kyverno apply`.
+- `.github/workflows/ci.yml`: pull-request pipeline running 500-line file-size gate, SQL expand linter, `buf`, `golangci-lint`, Go race unit + integration tests, React strict TS/Vitest/Vite build, OpenTofu validate, `kubeconform`, and `kyverno apply`.
 - `.github/workflows/gitops-release.yml`: immutable distroless image build, Syft CycloneDX SBOM, Trivy scan, keyless Sigstore Cosign signing, and `@sha256` GitOps manifest update workflow (zero `kubectl apply`).
 
 ## Core Architecture, ADRs, Cards, Runbooks, and Screenshots (`docs/`)
@@ -78,18 +78,18 @@ One-line-per-file inventory of tracked repository files. Every task that creates
 
 ## Shared Go Platform Packages (`pkg/`)
 
-- `pkg/chunker/fastcdc.go`: deterministic gear-hash FastCDC variable-size chunker (`256 KiB` min, `1 MiB` avg, `4 MiB` max) with Zstd compression and SHA-256 verification.
-- `pkg/chunker/manifest.go`: canonical JSON build manifest model and Ed25519 signing/verification against active and grace-window public keys.
+- `pkg/chunker/fastcdc.go`: deterministic gear-hash FastCDC variable-size chunker (`256 KiB` min, `1 MiB` avg, `4 MiB` max), streaming directory indexer, Zstd compression, and SHA-256 verification.
+- `pkg/chunker/manifest.go`: canonical JSON build manifest model, confined relative path validation, and Ed25519 signing/verification against active and grace-window public keys.
 - `pkg/chunker/chunker_test.go`: unit tests verifying `< 15%` FastCDC delta invalidation on localized patches and Ed25519 active/grace/retired keyring verification.
 - `pkg/featureflags/openfeature.go`: OpenFeature Go SDK provider backed by Redis runtime overrides for dark-launch cohort targeting, enrichment shedding, and fault injection.
 - `pkg/featureflags/featureflags_test.go`: unit tests covering cohort targeting (`X-Depot-Preview-Group: insiders`) and dynamic flag overrides.
 - `pkg/health/probes.go`: separated `/health/startup`, deadlock-only `/health/live`, dependency-aware `/health/ready`, and `SIGTERM` pre-drain HTTP shutdown coordinator.
 - `pkg/health/health_test.go`: unit tests verifying `/health/live` stays `200` during DB outages and `SIGTERM` flips `/health/ready` to `503` while draining in-flight requests.
-- `pkg/idempotency/store.go`: SHA-256 request payload hashing, transactional PostgreSQL `idempotency_keys` reservation/replay helpers, and in-memory test store.
+- `pkg/idempotency/store.go`: SHA-256 request payload hashing, autocommit and transactional PostgreSQL `idempotency_keys` reservation/replay helpers with 30s stale lock reclaim, and in-memory test store.
 - `pkg/idempotency/store_test.go`: unit tests for idempotent replay receipts and conflicting payload detection.
 - `pkg/outbox/outbox.go`: transactional PostgreSQL `outbox_events` enqueueing, `FOR UPDATE SKIP LOCKED` NATS JetStream publisher, bounded retry classifier, and `commerce.order.dlq.v1` isolation.
 - `pkg/outbox/outbox_test.go`: unit tests verifying poison-pill and retry-exhausted message routing into the dead-letter stream.
-- `pkg/s3presign/presign.go`: dual internal S3 client plus offline SigV4 public-endpoint presigner for direct client-to-storage chunk `PUT` and `GET` URLs.
+- `pkg/s3presign/presign.go`: dual internal S3 client (`StatChunk`, bucket readiness) plus offline SigV4 public-endpoint presigner for direct client-to-storage chunk `PUT` and `GET` URLs.
 - `pkg/s3presign/presign_test.go`: unit tests proving offline presigning emits valid public-host SigV4 URLs without network calls.
 - `pkg/singlecache/cache.go`: Redis soft/hard TTL cache paired with in-process `singleflight.Group` stampede coalescing and graceful Redis-down bypass.
 - `pkg/singlecache/cache_test.go`: concurrency test proving 500 simultaneous cache-miss reads coalesce into one upstream loader execution.
@@ -124,7 +124,7 @@ One-line-per-file inventory of tracked repository files. Every task that creates
 - `services/commerce-ledger/internal/domain/ledger.go`: pure double-entry checkout plan builder conserving every cent across buyer, platform fee (`12%`), and studio payable legs.
 - `services/commerce-ledger/internal/domain/ledger_test.go`: unit tests proving cent conservation across odd-cent discounts and multi-item carts.
 - `services/commerce-ledger/internal/app/service.go`: idempotent checkout orchestration, dark-launch bundle discount application, PSP settlement, and metric recording.
-- `services/commerce-ledger/internal/adapters/postgres_repo.go`: single-transaction `ExecuteAtomicCheckout` committing `idempotency_keys`, `orders`, `ledger_entries`, and `outbox_events`.
+- `services/commerce-ledger/internal/adapters/postgres_repo.go`: atomic wallet and post-PSP PostgreSQL checkout commits writing `idempotency_keys`, `orders`, `ledger_entries`, and `outbox_events`.
 - `services/commerce-ledger/internal/adapters/psp_and_catalog.go`: configurable PSP latency/fault simulator (`PSP_FAILURE_RATIO`) and outbound `CatalogService` pricing client.
 - `services/commerce-ledger/internal/adapters/commerce_integration_test.go`: live PostgreSQL integration test verifying 10-goroutine `Idempotency-Key` checkout races and deferred ledger balance trigger enforcement.
 - `services/commerce-ledger/internal/api/handler.go`: Connect-RPC `CommerceService` handlers.
@@ -176,6 +176,7 @@ One-line-per-file inventory of tracked repository files. Every task that creates
 - `web/src/__tests__/PlatformTelemetryBar.test.tsx`: Vitest test verifying track/pod/schema badges, Insiders toggle, and Hop Inspector drawer expansion.
 - `web/src/__tests__/GameDetailShedding.test.tsx`: Vitest test verifying `CIRCUIT OPEN` degraded placeholders appear on shed widgets while purchase controls remain interactive.
 - `web/src/__tests__/CheckoutIdempotency.test.tsx`: Vitest test verifying duplicate retries reuse the identical `Idempotency-Key` and render balanced double-entry ledger legs.
+- `web/src/__tests__/LibraryAndBundlePolish.test.tsx`: Vitest tests verifying breaker pill reset, Insiders 10% bundle discount preview, and Ed25519 keyring status badges.
 - `web/e2e/storefront.spec.ts`: end-to-end Playwright test verifying storefront telemetry, widget shedding, idempotent ledger checkout, async library grant, and capturing 4 `1440x980` screenshots.
 
 ## Declarative Infrastructure (`infra/`) and Pull-Based GitOps (`gitops/`)
@@ -184,12 +185,12 @@ One-line-per-file inventory of tracked repository files. Every task that creates
 - `infra/k3d/git-server.yaml`: hardened non-root `UID 65532` in-cluster Git Smart HTTP server (`git-http-server`) polled by Flux `source-controller`.
 - `infra/opentofu/versions.tf`: OpenTofu `>= 1.8` and `hashicorp/aws ~> 5.75` provider constraints.
 - `infra/opentofu/variables.tf`: typed variables for environment, region, VPC CIDR, EKS version, PostgreSQL size, and depot bucket naming.
-- `infra/opentofu/main.tf`: cloud reference architecture provisioning VPC subnets, EKS cluster, private KMS-encrypted S3 chunk depot with lifecycle expiry, and workload IAM roles.
-- `infra/opentofu/outputs.tf`: OpenTofu outputs for cluster endpoint, depot bucket ARN, and `depot-service` presigner IAM role ARN.
+- `infra/opentofu/main.tf`: cloud reference architecture provisioning VPC subnets, EKS cluster, Multi-AZ KMS-encrypted RDS PostgreSQL 16 ledger, private S3 chunk depot, and workload IAM roles.
+- `infra/opentofu/outputs.tf`: OpenTofu outputs for cluster endpoint, depot bucket ID, `depot-service` presigner IAM policy ARN, and Multi-AZ ledger PostgreSQL endpoint.
 - `gitops/platform/flux-sync.yaml`: Flux `GitRepository` and `Kustomization` resources reconciling `gitops/platform/observability` and `gitops/clusters/k3d-local`.
 - `gitops/platform/kyverno-policies.yaml`: four `Enforce` Kyverno `ClusterPolicy` rules rejecting mutable tags, root UIDs, writable root filesystems, and missing probes/memory limits.
 - `gitops/platform/observability/kustomization.yaml`: Kustomize entry point for the `depotgrid-obs` namespace and telemetry stack.
-- `gitops/platform/observability/observability-stack.yaml`: memory-capped OTel Collector, Tempo, Prometheus (`2h` TSDB), and Grafana manifests.
+- `gitops/platform/observability/observability-stack.yaml`: memory-capped OTel Collector, Tempo, Prometheus (`2h` TSDB), Grafana, and provisioned DepotGrid SLO dashboard ConfigMaps.
 - `gitops/platform/observability/prometheus-slo-rules.yaml`: 30-day SLO recording rules and multi-window `14.4x` fast-burn and `6x` slow-burn alerting rules.
 - `gitops/apps/base/kustomization.yaml`: base Kustomize manifest list for all `depotgrid` application workloads, policies, scalers, and Gateway API routes.
 - `gitops/apps/base/namespace.yaml`: `depotgrid` namespace manifest with PodSecurity labels.
@@ -199,7 +200,7 @@ One-line-per-file inventory of tracked repository files. Every task that creates
 - `gitops/apps/base/depot-service-rollout.yaml`: Argo `Rollout` (`canary` `10% -> 50% -> 100%` via Gateway API plugin) and stable/canary `Service` manifests for `depot-service`.
 - `gitops/apps/base/web-bff-rollout.yaml`: Argo `Rollout` (`blueGreen` with `web-bff-live`, `web-bff-preview`, `prePromotionAnalysis`, and `300s` warm scale-down delay) for `web-bff`.
 - `gitops/apps/base/analysis-templates.yaml`: Argo `AnalysisTemplate` gates querying preview smoke readiness and Prometheus canary error ratio, p99 latency, ledger balance, and outbox lag.
-- `gitops/apps/base/gateway-routes.yaml`: Envoy Gateway `EnvoyProxy`, `GatewayClass`, dual-listener `Gateway` (`:8080` live, `:8081` preview), and weighted `HTTPRoute` manifests.
+- `gitops/apps/base/gateway-routes.yaml`: Envoy Gateway `EnvoyProxy`, `GatewayClass`, dual-listener `Gateway` (`:8080` live, `:8081` preview), L7 IP `BackendTrafficPolicy`, and weighted `HTTPRoute` manifests.
 - `gitops/apps/base/network-policies.yaml`: default-deny ingress/egress `NetworkPolicy` and explicit least-privilege service-to-service and backing-store edges.
 - `gitops/apps/base/keda-pdb.yaml`: `PodDisruptionBudget` manifests (`minAvailable: 1`) and KEDA `ScaledObject` triggers on Prometheus RPS and NATS JetStream consumer lag.
 - `gitops/clusters/k3d-local/kustomization.yaml`: local `k3d` overlay pinning `@sha256` local registry digests and applying laptop memory caps.

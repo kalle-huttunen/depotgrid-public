@@ -95,6 +95,12 @@ spec:
               value: http://depotgrid-envoy-svc.envoy-gateway-system.svc.cluster.local:8080
             - name: PUBLIC_DEPOT_RPC_URL
               value: http://127.0.0.1:8580
+            - name: DEPOT_OPERATOR_CODE
+              valueFrom:
+                secretKeyRef:
+                  name: depotgrid-runtime-secrets
+                  key: operator-code
+                  optional: true
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://otel-collector.depotgrid-obs.svc.cluster.local:4317
           securityContext:

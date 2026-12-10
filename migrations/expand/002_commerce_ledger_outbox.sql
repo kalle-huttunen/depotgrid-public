@@ -70,7 +70,9 @@ $$;
 DO $$
 BEGIN
     IF NOT EXISTS (
-        SELECT 1 FROM pg_trigger WHERE tgname = 'trg_ledger_transaction_balanced'
+        SELECT 1 FROM pg_trigger
+         WHERE tgname = 'trg_ledger_transaction_balanced'
+           AND tgrelid = 'ledger_entries'::regclass
     ) THEN
         CREATE CONSTRAINT TRIGGER trg_ledger_transaction_balanced
         AFTER INSERT ON ledger_entries

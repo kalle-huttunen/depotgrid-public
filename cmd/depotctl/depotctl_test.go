@@ -204,7 +204,8 @@ func TestEndToEndTwelveMiBFastCDCDeltaPatchAndDLQIsolation(t *testing.T) {
 	}
 
 	var owned bool
-	for time.Now().Before(time.Now().Add(5 * time.Second)) {
+	grantDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(grantDeadline) {
 		owned, _ = harness.HasEntitlement(ctx, "acct-player-01", "game-orbital-salvage")
 		if owned {
 			break

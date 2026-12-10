@@ -10,9 +10,16 @@ export PATH="$REPO_ROOT/bin:$HOME/.local/go/bin:$HOME/.local/bin:$PATH"
 cd "$REPO_ROOT"
 
 SYNC_DIR="$(mktemp -d /tmp/depotgrid-flash-sync-XXXXXX)"
+OP_CODE="${DEPOT_OPERATOR_CODE:-}"
+if [[ -z "$OP_CODE" && -f .local-cluster/operator.code ]]; then
+  OP_CODE="$(tr -d ' \r\n' < .local-cluster/operator.code)"
+fi
+OP_CODE="${OP_CODE:-local-dev-operator}"
+
 cleanup() {
   curl -fsS -X POST http://127.0.0.1:8580/api/v1/operator/flags \
     -H 'Content-Type: application/json' \
+    -H "X-Depot-Operator-Code: ${OP_CODE}" \
     -d '{"key":"fault.enrichment_latency_ms","value":"0"}' >/dev/null 2>&1 || true
   rm -rf "$SYNC_DIR"
 }
@@ -21,6 +28,7 @@ trap cleanup EXIT
 echo "[drill-flash-sale] 1/5 activating 250ms secondary enrichment latency fault via OpenFeature..."
 curl -fsS -X POST http://127.0.0.1:8580/api/v1/operator/flags \
   -H 'Content-Type: application/json' \
+  -H "X-Depot-Operator-Code: ${OP_CODE}" \
   -d '{"key":"fault.enrichment_latency_ms","value":"250"}' >/dev/null
 
 echo "[drill-flash-sale] 2/5 launching k6 flash-sale stampede + concurrent depotctl binary download..."

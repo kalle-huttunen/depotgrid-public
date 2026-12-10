@@ -29,13 +29,25 @@ func NewPostgresLedgerRepo(pool *pgxpool.Pool) *PostgresLedgerRepo {
 	return &PostgresLedgerRepo{pool: pool}
 }
 
-// ExecuteAtomicCheckout runs idempotency check, wallet/PSP settlement, balanced ledger writes,
-// and transactional outbox enqueue inside one PostgreSQL commit.
+// ExecuteAtomicCheckout runs idempotency checks, payment settlement, balanced ledger writes,
+// and transactional outbox enqueue. External card PSP captures execute outside any DB transaction
+// so PostgreSQL row locks and pool connections are never held across network I/O.
 func (r *PostgresLedgerRepo) ExecuteAtomicCheckout(
 	ctx context.Context,
 	reqHash string,
 	plan domain.OrderReceipt,
 	capturePSP func(context.Context) (string, error),
+) (domain.OrderReceipt, error) {
+	if plan.PaymentMethod == domain.PaymentWallet {
+		return r.executeWalletCheckout(ctx, reqHash, plan)
+	}
+	return r.executeExternalPSPCheckout(ctx, reqHash, plan, capturePSP)
+}
+
+func (r *PostgresLedgerRepo) executeWalletCheckout(
+	ctx context.Context,
+	reqHash string,
+	plan domain.OrderReceipt,
 ) (domain.OrderReceipt, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -72,24 +84,76 @@ SELECT currency_code, wallet_balance_cents
 		}
 		return domain.OrderReceipt{}, err
 	}
+	if walletBalance < plan.TotalCents {
+		return domain.OrderReceipt{}, domain.ErrInsufficientWallet
+	}
+	const deductSQL = `UPDATE accounts SET wallet_balance_cents = wallet_balance_cents - $2 WHERE id = $1`
+	if _, err := tx.Exec(ctx, deductSQL, plan.AccountID, plan.TotalCents); err != nil {
+		return domain.OrderReceipt{}, err
+	}
+	plan.PSPReference = "wallet_internal_" + plan.OrderID
 
-	if plan.PaymentMethod == domain.PaymentWallet {
-		if walletBalance < plan.TotalCents {
-			return domain.OrderReceipt{}, domain.ErrInsufficientWallet
+	if err := r.persistCommittedOrderTx(ctx, tx, plan); err != nil {
+		return domain.OrderReceipt{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.OrderReceipt{}, fmt.Errorf("commit checkout transaction: %w", err)
+	}
+	return plan, nil
+}
+
+func (r *PostgresLedgerRepo) executeExternalPSPCheckout(
+	ctx context.Context,
+	reqHash string,
+	plan domain.OrderReceipt,
+	capturePSP func(context.Context) (string, error),
+) (domain.OrderReceipt, error) {
+	replay, storedBody, err := idempotency.ReservePool(ctx, r.pool, plan.AccountID, plan.IdempotencyKey, reqHash)
+	if err != nil {
+		return domain.OrderReceipt{}, err
+	}
+	if replay {
+		var prev domain.OrderReceipt
+		if err := json.Unmarshal(storedBody, &prev); err != nil {
+			return domain.OrderReceipt{}, fmt.Errorf("decode idempotent receipt: %w", err)
 		}
-		const deductSQL = `UPDATE accounts SET wallet_balance_cents = wallet_balance_cents - $2 WHERE id = $1`
-		if _, err := tx.Exec(ctx, deductSQL, plan.AccountID, plan.TotalCents); err != nil {
-			return domain.OrderReceipt{}, err
-		}
-		plan.PSPReference = "wallet_internal_" + plan.OrderID
-	} else {
-		pspRef, pspErr := capturePSP(ctx)
-		if pspErr != nil {
-			return domain.OrderReceipt{}, pspErr
-		}
-		plan.PSPReference = pspRef
+		prev.IdempotentReplay = true
+		return prev, nil
 	}
 
+	var exists int
+	if err := r.pool.QueryRow(ctx, `SELECT 1 FROM accounts WHERE id = $1`, plan.AccountID).Scan(&exists); err != nil {
+		idempotency.AbortPool(ctx, r.pool, plan.AccountID, plan.IdempotencyKey)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.OrderReceipt{}, domain.ErrAccountNotFound
+		}
+		return domain.OrderReceipt{}, err
+	}
+
+	pspRef, pspErr := capturePSP(ctx)
+	if pspErr != nil {
+		idempotency.AbortPool(ctx, r.pool, plan.AccountID, plan.IdempotencyKey)
+		return domain.OrderReceipt{}, pspErr
+	}
+	plan.PSPReference = pspRef
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		idempotency.AbortPool(ctx, r.pool, plan.AccountID, plan.IdempotencyKey)
+		return domain.OrderReceipt{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := r.persistCommittedOrderTx(ctx, tx, plan); err != nil {
+		return domain.OrderReceipt{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.OrderReceipt{}, fmt.Errorf("commit card checkout transaction: %w", err)
+	}
+	return plan, nil
+}
+
+func (r *PostgresLedgerRepo) persistCommittedOrderTx(ctx context.Context, tx pgx.Tx, plan domain.OrderReceipt) error {
 	const insertOrderSQL = `
 INSERT INTO orders (id, account_id, status, currency_code, subtotal_cents, discount_cents, total_cents, payment_method, psp_reference, idempotency_key)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
@@ -98,7 +162,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 		plan.SubtotalCents, plan.DiscountCents, plan.TotalCents,
 		plan.PaymentMethod, plan.PSPReference, plan.IdempotencyKey,
 	); err != nil {
-		return domain.OrderReceipt{}, fmt.Errorf("insert order: %w", err)
+		return fmt.Errorf("insert order: %w", err)
 	}
 
 	gameIDs := make([]string, 0, len(plan.Items))
@@ -110,7 +174,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		if _, err := tx.Exec(ctx, itemSQL,
 			plan.OrderID, it.GameID, it.Slug, it.Title, it.UnitPriceCents, it.DiscountPercent, it.FinalPriceCents,
 		); err != nil {
-			return domain.OrderReceipt{}, fmt.Errorf("insert order item: %w", err)
+			return fmt.Errorf("insert order item: %w", err)
 		}
 	}
 
@@ -122,13 +186,13 @@ VALUES ($1, $2, $3, $4, $5, $6)`
 		if _, err := tx.Exec(ctx, ledgerSQL,
 			txID, plan.OrderID, line.LedgerAccount, line.CurrencyCode, line.DebitCents, line.CreditCents,
 		); err != nil {
-			return domain.OrderReceipt{}, fmt.Errorf("insert ledger entry: %w", err)
+			return fmt.Errorf("insert ledger entry: %w", err)
 		}
 	}
 
 	evID, err := idempotency.NewUUID()
 	if err != nil {
-		return domain.OrderReceipt{}, err
+		return err
 	}
 	hdr := make(http.Header)
 	telemetry.InjectTraceHeaders(ctx, hdr)
@@ -146,7 +210,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`
 	}
 	payload, err := proto.Marshal(evProto)
 	if err != nil {
-		return domain.OrderReceipt{}, fmt.Errorf("marshal order event: %w", err)
+		return fmt.Errorf("marshal order event: %w", err)
 	}
 	if err := outbox.EnqueueTx(ctx, tx, outbox.Event{
 		ID:            evID,
@@ -156,21 +220,14 @@ VALUES ($1, $2, $3, $4, $5, $6)`
 		Payload:       payload,
 		Traceparent:   traceparent,
 	}); err != nil {
-		return domain.OrderReceipt{}, fmt.Errorf("enqueue outbox event: %w", err)
+		return fmt.Errorf("enqueue outbox event: %w", err)
 	}
 
 	receiptBytes, err := json.Marshal(plan)
 	if err != nil {
-		return domain.OrderReceipt{}, err
+		return err
 	}
-	if err := idempotency.CompleteTx(ctx, tx, plan.AccountID, plan.IdempotencyKey, receiptBytes); err != nil {
-		return domain.OrderReceipt{}, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return domain.OrderReceipt{}, fmt.Errorf("commit checkout transaction: %w", err)
-	}
-	return plan, nil
+	return idempotency.CompleteTx(ctx, tx, plan.AccountID, plan.IdempotencyKey, receiptBytes)
 }
 
 // GetOrder loads a committed order receipt and its ledger entries.

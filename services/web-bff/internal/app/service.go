@@ -365,6 +365,9 @@ func (s *Service) GetLibrary(ctx context.Context, accountID, region string) (Lib
 		}
 		cmd := fmt.Sprintf("./bin/depotctl sync --rpc-url %s --account-id %s --game-id %s --dir ./downloads/%s",
 			s.publicDepot, accountID, e.GetGameId(), slug)
+	if e.GetLatestBuildVersion() == "" {
+			cmd = ""
+		}
 		items = append(items, LibraryEntryView{
 			GameID:             e.GetGameId(),
 			Slug:               slug,
@@ -402,12 +405,41 @@ func (s *Service) currentShedWidgets(ctx context.Context) []string {
 	var shed []string
 	for _, w := range domain.AllWidgets() {
 		forced := s.flags != nil && s.flags.IsWidgetShed(ctx, w)
-		if s.breakers[w].ShouldShed(now, forced) {
+		tripped := s.breakers[w].ShouldShed(now, forced)
+		if s.metrics != nil {
+			s.metrics.SetBreakerState(w, tripped)
+		}
+		if tripped {
 			shed = append(shed, w)
 		}
 	}
 	sort.Strings(shed)
 	return shed
+}
+
+// CurrentSnapshot returns the latest SSE snapshot refreshed with live breaker and flag states so expired opens clear immediately.
+func (s *Service) CurrentSnapshot(ctx context.Context) TelemetrySnapshot {
+	snap := s.hub.Latest()
+	shed := s.currentShedWidgets(ctx)
+	states := make(map[string]bool, 4)
+	for _, w := range domain.AllWidgets() {
+		states[w] = false
+	}
+	for _, sw := range shed {
+		states[sw] = true
+	}
+	snap.ShedWidgets = shed
+	snap.BreakerStates = states
+	snap.UpdatedAtUnixMs = time.Now().UTC().UnixMilli()
+	return snap
+}
+
+// BroadcastRefreshedTelemetry pushes current breaker and flag states to all connected SSE clients.
+func (s *Service) BroadcastRefreshedTelemetry(ctx context.Context) {
+	if s.hub == nil {
+		return
+	}
+	s.hub.Publish(s.CurrentSnapshot(ctx))
 }
 
 func (s *Service) selfHop(ctx context.Context, cacheOutcome string, elapsed time.Duration) telemetry.HopRecord {

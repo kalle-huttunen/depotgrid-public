@@ -12,3 +12,8 @@ output "depot_presigner_policy_arn" {
   description = "Least-privilege IAM policy bound exclusively to depot-service workload identity."
   value       = aws_iam_policy.depot_presigner.arn
 }
+
+output "ledger_postgres_endpoint" {
+  description = "Private Multi-AZ PostgreSQL 16 endpoint backing the double-entry commerce ledger and transactional outbox."
+  value       = aws_db_instance.ledger.endpoint
+}

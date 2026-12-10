@@ -24,13 +24,15 @@ type EntitlementGranter interface {
 
 // OrderConsumer consumes commerce.order.completed.v1 and routes poison pills to commerce.order.dlq.v1.
 type OrderConsumer struct {
-	js         nats.JetStreamContext
-	granter    EntitlementGranter
-	logger     *slog.Logger
-	maxDeliver int
-	dlqTotal   *prometheus.CounterVec
-	grantLag   *prometheus.HistogramVec
-	track      string
+	js           nats.JetStreamContext
+	granter      EntitlementGranter
+	logger       *slog.Logger
+	maxDeliver   int
+	consumerName string
+	deliverNew   bool
+	dlqTotal     *prometheus.CounterVec
+	grantLag     *prometheus.HistogramVec
+	track        string
 }
 
 // NewOrderConsumer registers metrics and constructs the durable JetStream consumer runner.
@@ -57,14 +59,24 @@ func NewOrderConsumer(
 	reg.MustRegister(dlqTotal, grantLag)
 
 	return &OrderConsumer{
-		js:         js,
-		granter:    granter,
-		logger:     logger,
-		maxDeliver: maxDeliver,
-		dlqTotal:   dlqTotal,
-		grantLag:   grantLag,
-		track:      track,
+		js:           js,
+		granter:      granter,
+		logger:       logger,
+		maxDeliver:   maxDeliver,
+		consumerName: "depot-entitlement-grant",
+		dlqTotal:     dlqTotal,
+		grantLag:     grantLag,
+		track:        track,
 	}
+}
+
+// WithIsolatedConsumer overrides the durable consumer name for isolated multi-tenant integration tests.
+func (c *OrderConsumer) WithIsolatedConsumer(name string) *OrderConsumer {
+	if name != "" {
+		c.consumerName = name
+		c.deliverNew = true
+	}
+	return c
 }
 
 // Start pulls messages from commerce.order.completed.v1 until ctx cancels.
@@ -72,12 +84,18 @@ func (c *OrderConsumer) Start(ctx context.Context) error {
 	if err := outbox.EnsureJetStreamStreams(c.js); err != nil {
 		return err
 	}
+	opts := []nats.SubOpt{
+		nats.BindStream(outbox.StreamOrders),
+		nats.MaxDeliver(c.maxDeliver + 2),
+		nats.AckWait(10 * time.Second),
+	}
+	if c.deliverNew {
+		opts = append(opts, nats.DeliverNew())
+	}
 	sub, err := c.js.PullSubscribe(
 		outbox.SubjectOrders,
-		"depot-entitlement-grant",
-		nats.BindStream(outbox.StreamOrders),
-		nats.MaxDeliver(c.maxDeliver+2),
-		nats.AckWait(10*time.Second),
+		c.consumerName,
+		opts...,
 	)
 	if err != nil {
 		return fmt.Errorf("pull subscribe %s: %w", outbox.SubjectOrders, err)
@@ -148,7 +166,7 @@ func (c *OrderConsumer) decodeAndGrant(ctx context.Context, raw []byte) error {
 	}
 	var ev depotgridv1.OrderCompletedEvent
 	if err := proto.Unmarshal(raw, &ev); err != nil {
-		return fmt.Errorf("corrupt protobuf payload (%v): %w", err, outbox.ErrPoisonPill)
+		return fmt.Errorf("corrupt protobuf payload (%w): %w", err, outbox.ErrPoisonPill)
 	}
 	if ev.GetAccountId() == "" || ev.GetOrderId() == "" || len(ev.GetGameIds()) == 0 {
 		return fmt.Errorf("missing required order fields (order=%q account=%q): %w", ev.GetOrderId(), ev.GetAccountId(), outbox.ErrPoisonPill)

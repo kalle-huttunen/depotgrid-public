@@ -1,29 +1,29 @@
+version: "2"
+
 run:
   timeout: 3m
   tests: true
 
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    errorlint:
+      errorf: true
+      asserts: true
+      comparison: true
+  exclusions:
+    paths:
+      - gen
+      - web
+
 issues:
-  exclude-dirs:
-    - gen
-    - web
-  exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
-
-linters:
-  disable-all: true
-  enable:
-    - govet
-    - errcheck
-    - staticcheck
-    - gosimple
-    - unused
-    - ineffassign
-    - errorlint
-    - bodyclose
-
-linters-settings:
-  errorlint:
-    errorf: true
-    asserts: true
-    comparison: true

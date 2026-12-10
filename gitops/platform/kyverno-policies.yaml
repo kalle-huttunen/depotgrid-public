@@ -6,7 +6,7 @@ spec:
   validationFailureAction: Enforce
   background: false
   rules:
-    - name: require-immutable-sha256-digest
+    - name: require-immutable-sha256-digest-pods
       match:
         any:
           - resources:
@@ -14,15 +14,43 @@ spec:
                 - Pod
               namespaces:
                 - depotgrid
+      exclude:
+        any:
+          - resources:
+              names:
+                - "postgres-*"
+                - "redis-*"
+                - "nats-*"
+                - "minio-*"
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: depotgrid-app
+                  app.kubernetes.io/part-of: depotgrid-backing
       validate:
         message: "DepotGrid workloads must reference container images by immutable @sha256 digest (mutable tags such as :latest are rejected)."
         pattern:
           spec:
             containers:
               - image: "*@sha256:*"
+    - name: require-immutable-sha256-digest-controllers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Deployment
+                - argoproj.io/v1alpha1/Rollout
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid Deployment and Rollout templates must reference immutable @sha256 digests."
+        pattern:
+          spec:
+            template:
+              spec:
+                containers:
+                  - image: "*@sha256:*"
 ---
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
@@ -32,7 +60,7 @@ spec:
   validationFailureAction: Enforce
   background: false
   rules:
-    - name: check-nonroot-uid-65532
+    - name: check-nonroot-uid-65532-pods
       match:
         any:
           - resources:
@@ -40,9 +68,17 @@ spec:
                 - Pod
               namespaces:
                 - depotgrid
+      exclude:
+        any:
+          - resources:
+              names:
+                - "postgres-*"
+                - "redis-*"
+                - "nats-*"
+                - "minio-*"
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: depotgrid-app
+                  app.kubernetes.io/part-of: depotgrid-backing
       validate:
         message: "DepotGrid containers must run as non-root UID 65532 with privilege escalation disabled."
         pattern:
@@ -52,6 +88,29 @@ spec:
                   runAsNonRoot: true
                   runAsUser: 65532
                   allowPrivilegeEscalation: false
+    - name: check-nonroot-uid-65532-controllers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Deployment
+                - argoproj.io/v1alpha1/Rollout
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid controllers must run as non-root UID 65532 with privilege escalation disabled."
+        pattern:
+          spec:
+            template:
+              spec:
+                containers:
+                  - securityContext:
+                      runAsNonRoot: true
+                      runAsUser: 65532
+                      allowPrivilegeEscalation: false
 ---
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
@@ -61,7 +120,7 @@ spec:
   validationFailureAction: Enforce
   background: false
   rules:
-    - name: check-readonly-root-filesystem
+    - name: check-readonly-root-filesystem-pods
       match:
         any:
           - resources:
@@ -69,9 +128,17 @@ spec:
                 - Pod
               namespaces:
                 - depotgrid
+      exclude:
+        any:
+          - resources:
+              names:
+                - "postgres-*"
+                - "redis-*"
+                - "nats-*"
+                - "minio-*"
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: depotgrid-app
+                  app.kubernetes.io/part-of: depotgrid-backing
       validate:
         message: "DepotGrid containers must declare readOnlyRootFilesystem: true."
         pattern:
@@ -79,6 +146,27 @@ spec:
             containers:
               - securityContext:
                   readOnlyRootFilesystem: true
+    - name: check-readonly-root-filesystem-controllers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Deployment
+                - argoproj.io/v1alpha1/Rollout
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid controllers must declare readOnlyRootFilesystem: true."
+        pattern:
+          spec:
+            template:
+              spec:
+                containers:
+                  - securityContext:
+                      readOnlyRootFilesystem: true
 ---
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
@@ -88,7 +176,7 @@ spec:
   validationFailureAction: Enforce
   background: false
   rules:
-    - name: check-limits-and-health-probes
+    - name: check-limits-and-health-probes-pods
       match:
         any:
           - resources:
@@ -96,10 +184,17 @@ spec:
                 - Pod
               namespaces:
                 - depotgrid
+      exclude:
+        any:
+          - resources:
+              names:
+                - "postgres-*"
+                - "redis-*"
+                - "nats-*"
+                - "minio-*"
               selector:
                 matchLabels:
-                  app.kubernetes.io/part-of: depotgrid-app
-                  depotgrid.io/workload-kind: service
+                  app.kubernetes.io/part-of: depotgrid-backing
       validate:
         message: "DepotGrid service pods must declare CPU/memory requests, memory limits, livenessProbe, and readinessProbe."
         pattern:
@@ -117,3 +212,34 @@ spec:
                 readinessProbe:
                   httpGet:
                     path: "/health/ready"
+    - name: check-limits-and-health-probes-controllers
+      match:
+        any:
+          - resources:
+              kinds:
+                - Deployment
+                - argoproj.io/v1alpha1/Rollout
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid service controllers must declare CPU/memory requests, memory limits, livenessProbe, and readinessProbe."
+        pattern:
+          spec:
+            template:
+              spec:
+                containers:
+                  - resources:
+                      requests:
+                        cpu: "?*"
+                        memory: "?*"
+                      limits:
+                        memory: "?*"
+                    livenessProbe:
+                      httpGet:
+                        path: "/health/live"
+                    readinessProbe:
+                      httpGet:
+                        path: "/health/ready"

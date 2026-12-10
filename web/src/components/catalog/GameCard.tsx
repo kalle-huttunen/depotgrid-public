@@ -1,15 +1,17 @@
 import { Link } from "react-router-dom";
-import { Check, ShoppingCart } from "lucide-react";
+import { Check, Library, ShoppingCart } from "lucide-react";
 import { formatMoney, type GameSummary } from "../../api/types";
 import { ProceduralCover } from "./ProceduralCover";
 
 export function GameCard({
   game,
   inCart,
+  isOwned = false,
   onAddToCart,
 }: {
   game: GameSummary;
   inCart: boolean;
+  isOwned?: boolean;
   onAddToCart: (game: GameSummary) => void;
 }) {
   const discount = game.price?.discount_percent ?? 0;
@@ -69,28 +71,38 @@ export function GameCard({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onAddToCart(game)}
-          disabled={inCart}
-          className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition ${
-            inCart
-              ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-              : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
-          }`}
-        >
-          {inCart ? (
-            <>
-              <Check className="h-3.5 w-3.5" />
-              In Cart
-            </>
-          ) : (
-            <>
-              <ShoppingCart className="h-3.5 w-3.5" />
-              Add
-            </>
-          )}
-        </button>
+        {isOwned ? (
+          <Link
+            to="/library"
+            className="inline-flex items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+          >
+            <Library className="h-3.5 w-3.5" />
+            In Library
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onAddToCart(game)}
+            disabled={inCart}
+            className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition ${
+              inCart
+                ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+            }`}
+          >
+            {inCart ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                In Cart
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="h-3.5 w-3.5" />
+                Add
+              </>
+            )}
+          </button>
+        )}
       </div>
     </article>
   );

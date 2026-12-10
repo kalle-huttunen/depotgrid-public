@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 function hashSeed(seed: string): number {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
@@ -29,12 +31,14 @@ export function ProceduralCover({
   studio?: string;
   className?: string;
 }) {
+  const uid = useId().replace(/:/g, "");
   const h = hashSeed(seed || title);
   const pal = PALETTES[h % PALETTES.length] ?? PALETTES[0]!;
-  const gradId = `grad-${h.toString(16)}`;
+  const gradId = `grad-${uid}-${h.toString(16)}`;
   const orbitR = 38 + (h % 34);
   const ridgeY = 112 + ((h >> 4) % 28);
   const barX = 24 + ((h >> 8) % 90);
+  const depotTag = `DEPOT // ${(seed || "FASTCDC").toUpperCase()}`;
 
   return (
     <svg
@@ -84,7 +88,7 @@ export function ProceduralCover({
       <polygon
         points={`0,180 0,${ridgeY} ${barX},${ridgeY - 26} 210,${ridgeY + 10} 360,${ridgeY - 18} 360,180`}
         fill="#020617"
-        fillOpacity="0.55"
+        fillOpacity="0.58"
       />
 
       <rect x="18" y="18" width="68" height="4" rx="2" fill={pal.accent} />
@@ -100,13 +104,14 @@ export function ProceduralCover({
       </text>
       <text
         x="18"
-        y="156"
-        fill="#f8fafc"
-        fontSize="19"
-        fontWeight="700"
-        fontFamily="system-ui, sans-serif"
+        y="160"
+        fill={pal.accent}
+        fillOpacity="0.88"
+        fontSize="10.5"
+        fontFamily="monospace"
+        letterSpacing="1.6"
       >
-        {title}
+        {depotTag}
       </text>
     </svg>
   );
