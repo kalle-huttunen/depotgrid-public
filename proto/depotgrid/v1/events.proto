@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package depotgrid.v1;
+
+option go_package = "depotgrid/gen/go/depotgrid/v1;depotgridv1";
+
+message OrderCompletedEvent {
+  string event_id = 1;
+  string order_id = 2;
+  string account_id = 3;
+  repeated string game_ids = 4;
+  string currency_code = 5;
+  int64 total_cents = 6;
+  int64 occurred_at_unix_ms = 7;
+  string traceparent = 8;
+}
+
+message BuildPublishedEvent {
+  string event_id = 1;
+  string game_id = 2;
+  string channel = 3;
+  string build_version = 4;
+  string signing_key_id = 5;
+  int64 total_bytes = 6;
+  int32 chunk_count = 7;
+  int64 published_at_unix_ms = 8;
+}

@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: depot-service-stable
+  namespace: depotgrid
+spec:
+  selector:
+    app: depot-service
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: depot-service-canary
+  namespace: depotgrid
+spec:
+  selector:
+    app: depot-service
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: depot-service
+  namespace: depotgrid
+  labels:
+    app: depot-service
+    app.kubernetes.io/part-of: depotgrid-app
+    depotgrid.io/workload-kind: service
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: depot-service
+  strategy:
+    canary:
+      stableService: depot-service-stable
+      canaryService: depot-service-canary
+      abortScaleDownDelaySeconds: 5
+      stableMetadata:
+        labels:
+          track: stable
+      canaryMetadata:
+        labels:
+          track: canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: depot-service-route
+            namespace: depotgrid
+      steps:
+        - setWeight: 10
+        - pause: { duration: 10s }
+        - analysis:
+            templates:
+              - templateName: depot-slo-gate
+        - setWeight: 50
+        - pause: { duration: 10s }
+        - setWeight: 100
+  template:
+    metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+      labels:
+        app: depot-service
+        app.kubernetes.io/part-of: depotgrid-app
+        depotgrid.io/workload-kind: service
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: server
+          image: localhost:8550/depotgrid/depot-service@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SERVICE_NAME
+              value: depot-service
+            - name: SERVICE_VERSION
+              value: v1.1.0
+            - name: DEPLOYMENT_TRACK
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['track']
+            - name: SCHEMA_PHASE
+              value: expand-004
+            - name: HTTP_ADDR
+              value: ":8080"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: depotgrid-runtime-secrets
+                  key: database-url
+            - name: NATS_URL
+              value: nats://nats.depotgrid.svc.cluster.local:4222
+            - name: MINIO_ENDPOINT
+              value: minio.depotgrid.svc.cluster.local:9000
+            - name: MINIO_PUBLIC_ENDPOINT
+              value: http://127.0.0.1:8582
+            - name: MINIO_BUCKET
+              value: depot-chunks
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: depotgrid-runtime-secrets
+                  key: minio-access-key
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: depotgrid-runtime-secrets
+                  key: minio-secret-key
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector.depotgrid-obs.svc.cluster.local:4317
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /health/startup
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 15
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8080
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8080
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 15m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi

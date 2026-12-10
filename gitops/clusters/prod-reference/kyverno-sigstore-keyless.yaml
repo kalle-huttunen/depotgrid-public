@@ -1,0 +1,33 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-depotgrid-cosign-signatures
+spec:
+  validationFailureAction: Enforce
+  background: false
+  webhookTimeoutSeconds: 15
+  rules:
+    - name: verify-sigstore-oidc-keyless
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/depotgrid-reference/*"
+          mutateDigest: false
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: "https://token.actions.githubusercontent.com"
+                    subject: "https://github.com/*/.github/workflows/gitops-release.yml@refs/heads/main"
+                    rekor:
+                      url: "https://rekor.sigstore.dev"

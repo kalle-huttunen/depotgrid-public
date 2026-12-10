@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package depotgrid.v1;
+
+option go_package = "depotgrid/gen/go/depotgrid/v1;depotgridv1";
+
+message CartItem {
+  string game_id = 1;
+}
+
+message OrderItemReceipt {
+  string game_id = 1;
+  string slug = 2;
+  string title = 3;
+  int64 unit_price_cents = 4;
+  int32 discount_percent = 5;
+  int64 final_price_cents = 6;
+}
+
+message LedgerLine {
+  string ledger_account = 1;
+  string currency_code = 2;
+  int64 debit_cents = 3;
+  int64 credit_cents = 4;
+}
+
+message OrderReceipt {
+  string order_id = 1;
+  string account_id = 2;
+  string status = 3;
+  string currency_code = 4;
+  int64 subtotal_cents = 5;
+  int64 discount_cents = 6;
+  int64 total_cents = 7;
+  string payment_method = 8;
+  string psp_reference = 9;
+  string idempotency_key = 10;
+  bool idempotent_replay = 11;
+  int64 created_at_unix_ms = 12;
+  repeated OrderItemReceipt items = 13;
+  repeated LedgerLine ledger_entries = 14;
+}
+
+message CheckoutRequest {
+  string account_id = 1;
+  string idempotency_key = 2;
+  string region_code = 3;
+  string payment_method = 4;
+  repeated CartItem items = 5;
+  bool apply_bundle_preview = 6;
+}
+
+message CheckoutResponse {
+  OrderReceipt receipt = 1;
+}
+
+message GetOrderRequest {
+  string order_id = 1;
+  string account_id = 2;
+}
+
+message GetOrderResponse {
+  OrderReceipt receipt = 1;
+}
+
+message GetWalletBalanceRequest {
+  string account_id = 1;
+}
+
+message GetWalletBalanceResponse {
+  string account_id = 1;
+  string handle = 2;
+  string region_code = 3;
+  string currency_code = 4;
+  int64 balance_cents = 5;
+}
+
+message CreditDemoWalletRequest {
+  string account_id = 1;
+  string idempotency_key = 2;
+  int64 amount_cents = 3;
+}
+
+message CreditDemoWalletResponse {
+  string account_id = 1;
+  string currency_code = 2;
+  int64 balance_cents = 3;
+}
+
+service CommerceService {
+  rpc Checkout(CheckoutRequest) returns (CheckoutResponse);
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+  rpc GetWalletBalance(GetWalletBalanceRequest) returns (GetWalletBalanceResponse);
+  rpc CreditDemoWallet(CreditDemoWalletRequest) returns (CreditDemoWalletResponse);
+}

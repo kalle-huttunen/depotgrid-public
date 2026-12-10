@@ -1,0 +1,86 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-bff-pdb
+  namespace: depotgrid
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: web-bff
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: catalog-pricing-pdb
+  namespace: depotgrid
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: catalog-pricing
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: commerce-ledger-pdb
+  namespace: depotgrid
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: commerce-ledger
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: depot-service-pdb
+  namespace: depotgrid
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: depot-service
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: catalog-pricing-rps-scaler
+  namespace: depotgrid
+spec:
+  scaleTargetRef:
+    name: catalog-pricing
+  pollingInterval: 5
+  cooldownPeriod: 30
+  minReplicaCount: 2
+  maxReplicaCount: 5
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.depotgrid-obs.svc.cluster.local:9090
+        metricName: catalog_pricing_rps
+        threshold: "20"
+        query: sum(rate(depotgrid_rpc_requests_total{service="catalog-pricing"}[1m]))
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: depot-service-jetstream-scaler
+  namespace: depotgrid
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: depot-service
+  pollingInterval: 5
+  cooldownPeriod: 30
+  minReplicaCount: 2
+  maxReplicaCount: 4
+  triggers:
+    - type: nats-jetstream
+      metadata:
+        natsServerMonitoringEndpoint: nats.depotgrid.svc.cluster.local:8222
+        account: "$G"
+        stream: COMMERCE_ORDERS
+        consumer: depot-entitlement-grant
+        lagThreshold: "8"

@@ -1,0 +1,92 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: web-bff-preview-smoke
+  namespace: depotgrid
+spec:
+  metrics:
+    - name: preview-catalog-http-200
+      count: 2
+      interval: 5s
+      failureLimit: 0
+      successCondition: result == "ready"
+      provider:
+        web:
+          url: "http://web-bff-preview.depotgrid.svc.cluster.local:8080/health/ready"
+          timeoutSeconds: 4
+          jsonPath: "{$.status}"
+    - name: preview-api-catalog-reachable
+      count: 1
+      failureLimit: 0
+      successCondition: len(result) > 0
+      provider:
+        web:
+          url: "http://web-bff-preview.depotgrid.svc.cluster.local:8080/api/v1/games"
+          timeoutSeconds: 5
+          jsonPath: "{$.cache_outcome}"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: commerce-slo-gate
+  namespace: depotgrid
+spec:
+  metrics:
+    - name: canary-checkout-error-ratio
+      count: 2
+      interval: 10s
+      failureLimit: 0
+      successCondition: len(result) == 0 || result[0] < 0.005
+      provider:
+        prometheus:
+          address: http://prometheus.depotgrid-obs.svc.cluster.local:9090
+          query: |
+            sum(rate(commerce_checkout_requests_total{track="canary",status="error"}[1m]))
+            /
+            clamp_min(sum(rate(commerce_checkout_requests_total{track="canary"}[1m])), 1e-9)
+    - name: canary-checkout-p99-seconds
+      count: 2
+      interval: 10s
+      failureLimit: 0
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] < 0.250
+      provider:
+        prometheus:
+          address: http://prometheus.depotgrid-obs.svc.cluster.local:9090
+          query: |
+            histogram_quantile(0.99, sum by (le) (rate(commerce_checkout_duration_seconds_bucket{track="canary"}[1m])))
+    - name: ledger-imbalance-zero
+      count: 1
+      failureLimit: 0
+      successCondition: len(result) == 0 || result[0] == 0
+      provider:
+        prometheus:
+          address: http://prometheus.depotgrid-obs.svc.cluster.local:9090
+          query: sum(commerce_ledger_imbalance_total)
+    - name: outbox-lag-under-15s
+      count: 1
+      failureLimit: 0
+      successCondition: len(result) == 0 || result[0] < 15
+      provider:
+        prometheus:
+          address: http://prometheus.depotgrid-obs.svc.cluster.local:9090
+          query: max(commerce_outbox_oldest_unpushed_seconds)
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: depot-slo-gate
+  namespace: depotgrid
+spec:
+  metrics:
+    - name: depot-canary-5xx-ratio
+      count: 2
+      interval: 8s
+      failureLimit: 0
+      successCondition: len(result) == 0 || result[0] < 0.005
+      provider:
+        prometheus:
+          address: http://prometheus.depotgrid-obs.svc.cluster.local:9090
+          query: |
+            sum(rate(depotgrid_rpc_requests_total{service="depot-service",track="canary",code=~"5.."}[1m]))
+            /
+            clamp_min(sum(rate(depotgrid_rpc_requests_total{service="depot-service",track="canary"}[1m])), 1e-9)

@@ -1,0 +1,77 @@
+name: Supply-Chain Build & GitOps Digest PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Immutable semantic version tag (for example v1.2.0)"
+        required: true
+        default: "v1.2.0"
+
+permissions:
+  contents: write
+  packages: write
+  pull-requests: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-sign-and-propose-gitops:
+    name: Build Distroless, SBOM, Trivy, Cosign Sign & Propose GitOps PR
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - catalog-pricing
+          - commerce-ledger
+          - depot-service
+          - web-bff
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push distroless non-root image by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          build-args: SERVICE_PATH=./services/${{ matrix.service }}/cmd/server
+          tags: ghcr.io/${{ github.repository_owner }}/depotgrid-${{ matrix.service }}:${{ inputs.release_version }}
+
+      - name: Generate CycloneDX SBOM with Syft
+        uses: anchore/sbom-action@v0
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/depotgrid-${{ matrix.service }}@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: sbom-${{ matrix.service }}.cdx.json
+
+      - name: Scan distroless artifact for HIGH and CRITICAL CVEs
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/depotgrid-${{ matrix.service }}@${{ steps.build.outputs.digest }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Sign immutable digest keyless with Sigstore Cosign
+        uses: sigstore/cosign-installer@v3.7.0
+      - run: |
+          cosign sign --yes \
+            ghcr.io/${{ github.repository_owner }}/depotgrid-${{ matrix.service }}@${{ steps.build.outputs.digest }}
+
+      - name: Generate SLSA build provenance attestation
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/depotgrid-${{ matrix.service }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go-and-integration:
+    name: Go Services, SQL Expand Lint & Integration Suite
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: depotgrid
+          POSTGRES_PASSWORD: local_compose_only
+          POSTGRES_DB: depotgrid
+        ports:
+          - 5436:5432
+        options: >-
+          --health-cmd="pg_isready -U depotgrid -d depotgrid"
+          --health-interval=3s
+          --health-timeout=3s
+          --health-retries=15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6381:6379
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 8522:4222
+        options: --entrypoint nats-server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Start NATS JetStream and MinIO containers
+        run: |
+          docker rm -f ci-nats ci-minio || true
+          docker run -d --name ci-nats -p 127.0.0.1:8523:4222 nats:2.10-alpine -js
+          docker run -d --name ci-minio -p 127.0.0.1:8510:9000 \
+            -e MINIO_ROOT_USER=depotgrid_local \
+            -e MINIO_ROOT_PASSWORD=local_compose_only \
+            pgsty/silo:RELEASE.2026-12-07T07-00-00Z server /data
+
+      - name: Enforce 500-line file-size ceiling and zero-downtime SQL rules
+        run: |
+          ./scripts/check-file-size.sh
+          go run ./cmd/sql-expand-lint -expand-dir migrations/expand -go-dir services
+
+      - name: Lint Protobuf contracts
+        uses: bufbuild/buf-action@v1
+        with:
+          input: proto
+
+      - name: Run Go vet and race-enabled unit + integration tests
+        env:
+          DATABASE_URL: postgres://depotgrid:local_compose_only@127.0.0.1:5436/depotgrid?sslmode=disable
+          REDIS_ADDR: 127.0.0.1:6381
+          NATS_URL: nats://127.0.0.1:8523
+          MINIO_ENDPOINT: 127.0.0.1:8510
+          MINIO_PUBLIC_ENDPOINT: http://127.0.0.1:8510
+          MINIO_ACCESS_KEY: depotgrid_local
+          MINIO_SECRET_KEY: local_compose_only
+        run: |
+          go vet ./...
+          go test -race -count=1 ./pkg/... ./cmd/... ./services/...
+
+  frontend:
+    name: React 19 Strict TypeScript, ESLint, Vitest & Bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  iac-and-gitops-policy:
+    name: OpenTofu Validate, Kustomize Kubeconform & Kyverno Policy Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.8.7
+
+      - name: Validate OpenTofu cloud reference module
+        run: |
+          tofu -chdir=infra/opentofu init -backend=false
+          tofu -chdir=infra/opentofu fmt -check
+          tofu -chdir=infra/opentofu validate
+
+      - name: Validate GitOps Kustomize overlays and Kyverno policies
+        run: |
+          kubectl kustomize gitops/clusters/k3d-local >/dev/null
+          kubectl kustomize gitops/clusters/prod-reference >/dev/null
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz
+          kubectl kustomize gitops/clusters/k3d-local | ./kubeconform -skip CustomResourceDefinition,Rollout,AnalysisTemplate,EnvoyProxy,GatewayClass,Gateway,HTTPRoute,ScaledObject,ClusterPolicy -strict -summary
+          kubectl kustomize gitops/clusters/prod-reference | ./kubeconform -skip CustomResourceDefinition,Rollout,AnalysisTemplate,EnvoyProxy,GatewayClass,Gateway,HTTPRoute,ScaledObject,ClusterPolicy -strict -summary
+          curl -fsSL https://github.com/kyverno/kyverno/releases/download/v1.13.0/kyverno-cli_v1.13.0_linux_x86_64.tar.gz | tar -xz kyverno
+          ./kyverno apply gitops/platform/kyverno-policies.yaml --resource gitops/apps/base/

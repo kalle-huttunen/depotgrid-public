@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: depotgrid-local-memory-caps
+  namespace: depotgrid
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 200m
+        memory: 96Mi
+      defaultRequest:
+        cpu: 15m
+        memory: 24Mi

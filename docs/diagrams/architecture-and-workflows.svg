@@ -1,0 +1,348 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1040" width="1440" height="1040" role="img" aria-label="DepotGrid five-pillar cloud-native system architecture and closed-loop GitOps delivery workflow diagram">
+  <defs>
+    <linearGradient id="bgCanvas" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#020617" />
+      <stop offset="100%" stop-color="#090f20" />
+    </linearGradient>
+    <linearGradient id="bandHeaderCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#083344" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.85" />
+    </linearGradient>
+    <linearGradient id="bandHeaderFuchsia" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3b0764" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.85" />
+    </linearGradient>
+
+    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22d3ee" />
+    </marker>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#34d399" />
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#fbbf24" />
+    </marker>
+    <marker id="arrowFuchsia" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e879f9" />
+    </marker>
+
+    <style>
+      .sans { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .card { fill: #0f172a; stroke: #1e293b; stroke-width: 1.5; rx: 10; }
+      .card-cyan { fill: #0b192c; stroke: #0891b2; stroke-width: 1.5; rx: 10; }
+      .card-emerald { fill: #071f1b; stroke: #059669; stroke-width: 1.5; rx: 10; }
+      .card-amber { fill: #1f1608; stroke: #d97706; stroke-width: 1.5; rx: 10; }
+      .card-fuchsia { fill: #1d102a; stroke: #c026d3; stroke-width: 1.5; rx: 10; }
+      .band { fill: #091022; fill-opacity: 0.75; stroke: #1e293b; stroke-width: 1.5; rx: 14; }
+    </style>
+  </defs>
+
+  <!-- Canvas Background & Subtle Grid -->
+  <rect width="1440" height="1040" fill="url(#bgCanvas)" />
+  <g stroke="#1e293b" stroke-opacity="0.32" stroke-width="1">
+    <line x1="0" y1="260" x2="1440" y2="260" />
+    <line x1="0" y1="520" x2="1440" y2="520" />
+    <line x1="0" y1="780" x2="1440" y2="780" />
+    <line x1="360" y1="0" x2="360" y2="1040" />
+    <line x1="720" y1="0" x2="720" y2="1040" />
+    <line x1="1080" y1="0" x2="1080" y2="1040" />
+  </g>
+
+  <!-- Top Title & Legend Bar -->
+  <rect x="24" y="16" width="1392" height="52" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+  <circle cx="48" cy="42" r="7" fill="#22d3ee" />
+  <text x="66" y="47" class="sans" font-size="16" font-weight="700" fill="#f8fafc">DEPOTGRID</text>
+  <text x="168" y="47" class="sans" font-size="14" font-weight="500" fill="#94a3b8">Five-Pillar Runtime Architecture &amp; Closed-Loop GitOps / SLO Workflows</text>
+
+  <!-- Legend -->
+  <g transform="translate(722, 30)">
+    <line x1="0" y1="12" x2="26" y2="12" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)" />
+    <text x="33" y="16" class="mono" font-size="10.5" fill="#cbd5e1">HTTP / Connect-RPC</text>
+
+    <line x1="168" y1="12" x2="194" y2="12" stroke="#34d399" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#arrowEmerald)" />
+    <text x="201" y="16" class="mono" font-size="10.5" fill="#a7f3d0">Pre-Signed S3 FastCDC</text>
+
+    <line x1="358" y1="12" x2="384" y2="12" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrowAmber)" />
+    <text x="391" y="16" class="mono" font-size="10.5" fill="#fde68a">Async NATS / SLO Gate</text>
+
+    <line x1="546" y1="12" x2="572" y2="12" stroke="#e879f9" stroke-width="2" marker-end="url(#arrowFuchsia)" />
+    <text x="579" y="16" class="mono" font-size="10.5" fill="#f5d0fe">GitOps &amp; Policy</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- BAND 1: RUNTIME ARCHITECTURE (CONTROL PLANE VS BINARY DATA PLANE)       -->
+  <!-- ======================================================================= -->
+  <rect x="24" y="80" width="1392" height="506" class="band" />
+  <rect x="25" y="81" width="1390" height="34" rx="13" fill="url(#bandHeaderCyan)" />
+  <text x="44" y="103" class="mono" font-size="12" font-weight="700" fill="#67e8f9" letter-spacing="0.8">1. RUNTIME ARCHITECTURE · KUBERNETES CONTROL PLANE VS OFF-CLUSTER FASTCDC BINARY DATA PLANE</text>
+  <text x="1396" y="103" text-anchor="end" class="mono" font-size="11" fill="#94a3b8">Default-Deny NetworkPolicy · Non-Root Distroless UID 65532</text>
+
+  <!-- Column Headers -->
+  <text x="44" y="132" class="mono" font-size="10.5" font-weight="600" fill="#64748b">CLIENTS</text>
+  <text x="312" y="132" class="mono" font-size="10.5" font-weight="600" fill="#64748b">GATEWAY API &amp; BFF TIER</text>
+  <text x="616" y="132" class="mono" font-size="10.5" font-weight="600" fill="#64748b">CORE GO SERVICES (CONNECT-RPC)</text>
+  <text x="984" y="132" class="mono" font-size="10.5" font-weight="600" fill="#64748b">STATE, MESSAGING, BINARY DEPOT &amp; OBSERVABILITY</text>
+
+  <!-- Col 1: Browser Storefront -->
+  <rect x="44" y="142" width="214" height="156" class="card-cyan" />
+  <text x="58" y="165" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">Browser Storefront</text>
+  <text x="58" y="182" class="mono" font-size="10.5" fill="#22d3ee">React 19 · Strict TypeScript</text>
+  <text x="58" y="203" class="sans" font-size="11" fill="#cbd5e1">• Persistent Platform Telemetry Bar</text>
+  <text x="58" y="221" class="sans" font-size="11" fill="#cbd5e1">• Live W3C Trace Hop Inspector</text>
+  <text x="58" y="239" class="sans" font-size="11" fill="#cbd5e1">• Client UUID Idempotency-Key</text>
+  <text x="58" y="257" class="sans" font-size="11" fill="#cbd5e1">• X-Depot-Preview-Group: insiders</text>
+  <text x="58" y="279" class="mono" font-size="10" fill="#94a3b8">SSE /api/v1/telemetry/stream</text>
+
+  <!-- Col 1: depotctl CLI -->
+  <rect x="44" y="330" width="214" height="196" class="card-emerald" />
+  <text x="58" y="353" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">depotctl CLI</text>
+  <text x="58" y="370" class="mono" font-size="10.5" fill="#34d399">cmd/depotctl · Studio &amp; Player</text>
+  <text x="58" y="392" class="sans" font-size="11" fill="#cbd5e1">• FastCDC gear-hash chunking</text>
+  <text x="68" y="408" class="mono" font-size="9.5" fill="#94a3b8">(256 KiB..4 MiB, 1 MiB avg)</text>
+  <text x="58" y="427" class="sans" font-size="11" fill="#cbd5e1">• Zstd compression + SHA-256</text>
+  <text x="58" y="445" class="sans" font-size="11" fill="#cbd5e1">• Local chunk dedup (&lt;15% patch)</text>
+  <text x="58" y="463" class="sans" font-size="11" fill="#cbd5e1">• Ed25519 manifest sign &amp; verify</text>
+  <text x="58" y="481" class="sans" font-size="11" fill="#cbd5e1">• keygen rotate &amp; dlq-replay</text>
+  <text x="58" y="508" class="mono" font-size="10" fill="#6ee7b7">push · sync · keygen · dlq-replay</text>
+
+  <!-- Col 2: Envoy Gateway -->
+  <rect x="312" y="142" width="244" height="134" class="card-cyan" />
+  <text x="326" y="165" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">Envoy Gateway</text>
+  <text x="326" y="182" class="mono" font-size="10.5" fill="#22d3ee">Kubernetes Gateway API v1</text>
+  <text x="326" y="203" class="mono" font-size="10.5" fill="#e2e8f0">:8580 Live Listener (HTTPRoute)</text>
+  <text x="326" y="220" class="mono" font-size="10.5" fill="#67e8f9">:8581 Blue/Green Preview Route</text>
+  <text x="326" y="239" class="sans" font-size="11" fill="#cbd5e1">• Weighted Canary L7 RPC split</text>
+  <text x="336" y="255" class="mono" font-size="10" fill="#94a3b8">(5% -&gt; 25% -&gt; 50% -&gt; 100%)</text>
+
+  <!-- Col 2: web-bff -->
+  <rect x="312" y="294" width="244" height="156" class="card" />
+  <rect x="460" y="305" width="84" height="18" rx="4" fill="#0c4a6e" />
+  <text x="468" y="318" class="mono" font-size="9.5" font-weight="700" fill="#7dd3fc">BLUE/GREEN</text>
+  <text x="326" y="318" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">web-bff</text>
+  <text x="326" y="336" class="mono" font-size="10" fill="#94a3b8">SPA Host · REST BFF · SSE Hub</text>
+  <text x="326" y="357" class="sans" font-size="11" fill="#cbd5e1">• 4 sliding enrichment breakers</text>
+  <text x="336" y="373" class="mono" font-size="10" fill="#fcd34d">(trips p95 &gt; 120ms or err &gt; 2%)</text>
+  <text x="326" y="392" class="sans" font-size="11" fill="#cbd5e1">• X-Depot-{Track,Pod,Cache,Shed}</text>
+  <text x="326" y="410" class="sans" font-size="11" fill="#cbd5e1">• Separated startup / live / ready</text>
+  <text x="326" y="428" class="sans" font-size="11" fill="#cbd5e1">• SIGTERM 2s pre-drain shutdown</text>
+
+  <!-- Col 2: Redis 7 -->
+  <rect x="312" y="466" width="244" height="68" class="card-fuchsia" />
+  <text x="326" y="488" class="sans" font-size="13" font-weight="700" fill="#f8fafc">Redis 7</text>
+  <text x="394" y="488" class="mono" font-size="10" fill="#f0abfc">:6379 (graceful bypass)</text>
+  <text x="326" y="507" class="sans" font-size="11" fill="#cbd5e1">• singleflight stampede cache</text>
+  <text x="326" y="523" class="sans" font-size="11" fill="#cbd5e1">• OpenFeature flags &amp; shed state</text>
+
+  <!-- Col 3: catalog-pricing -->
+  <rect x="616" y="142" width="302" height="114" class="card" />
+  <rect x="812" y="153" width="94" height="18" rx="4" fill="#1e293b" />
+  <text x="820" y="166" class="mono" font-size="9.5" font-weight="700" fill="#67e8f9">KEDA RPS HPA</text>
+  <text x="630" y="166" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">catalog-pricing</text>
+  <text x="630" y="185" class="sans" font-size="11" fill="#cbd5e1">• Studios, search, regional EUR/USD/GBP tiers</text>
+  <text x="630" y="203" class="sans" font-size="11" fill="#cbd5e1">• Active flash-sale window integer cent math</text>
+  <text x="630" y="221" class="sans" font-size="11" fill="#cbd5e1">• Sheddable RPCs: recs, reviews, activity, players</text>
+  <text x="630" y="240" class="mono" font-size="10" fill="#94a3b8">SCHEMA_PHASE=expand-004 (v1/v2 dual-read)</text>
+
+  <!-- Col 3: commerce-ledger -->
+  <rect x="616" y="272" width="302" height="126" class="card" />
+  <rect x="824" y="283" width="82" height="18" rx="4" fill="#451a03" />
+  <text x="832" y="296" class="mono" font-size="9.5" font-weight="700" fill="#fcd34d">CANARY 5%</text>
+  <text x="630" y="296" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">commerce-ledger</text>
+  <text x="630" y="315" class="sans" font-size="11" fill="#cbd5e1">• Mandatory Idempotency-Key payload hash lock</text>
+  <text x="630" y="333" class="sans" font-size="11" fill="#cbd5e1">• Double-entry BIGINT _cents ledger (12% fee)</text>
+  <text x="630" y="351" class="sans" font-size="11" fill="#cbd5e1">• Atomic order + ledger + outbox_events commit</text>
+  <text x="630" y="369" class="sans" font-size="11" fill="#cbd5e1">• FOR UPDATE SKIP LOCKED JetStream outbox poller</text>
+  <text x="630" y="387" class="mono" font-size="10" fill="#94a3b8">PSP simulator (PSP_FAILURE_RATIO fault hook)</text>
+
+  <!-- Col 3: depot-service -->
+  <rect x="616" y="414" width="302" height="120" class="card" />
+  <rect x="794" y="425" width="112" height="18" rx="4" fill="#064e3b" />
+  <text x="801" y="438" class="mono" font-size="9.5" font-weight="700" fill="#6ee7b7">CANARY + KEDA</text>
+  <text x="630" y="438" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">depot-service</text>
+  <text x="630" y="457" class="sans" font-size="11" fill="#cbd5e1">• Durable JetStream consumer (idempotent grant)</text>
+  <text x="630" y="475" class="sans" font-size="11" fill="#cbd5e1">• Ed25519 keyring (active / grace / retired)</text>
+  <text x="630" y="493" class="sans" font-size="11" fill="#cbd5e1">• Chunk SHA-256 dedup &amp; manifest verification</text>
+  <text x="630" y="511" class="sans" font-size="11" fill="#cbd5e1">• Offline SigV4 PUT/GET URL presigner</text>
+
+  <!-- Col 4: PostgreSQL 16 -->
+  <rect x="984" y="142" width="414" height="114" class="card" />
+  <text x="998" y="165" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">PostgreSQL 16</text>
+  <text x="1122" y="165" class="mono" font-size="10.5" fill="#67e8f9">pgx/v5 · Expand-and-Contract SQL</text>
+  <text x="998" y="185" class="sans" font-size="11" fill="#cbd5e1">• Catalog: studios, games, sale_windows, regional_price_tiers (004)</text>
+  <text x="998" y="203" class="sans" font-size="11" fill="#cbd5e1">• Commerce: orders, idempotency_keys, ledger_entries, outbox_events</text>
+  <text x="998" y="221" class="sans" font-size="11" fill="#cbd5e1">• Depot: entitlements, signing_keys, depot_chunks, depot_builds</text>
+  <text x="998" y="240" class="mono" font-size="10" fill="#34d399">Constraint trigger: SUM(debit_cents) == SUM(credit_cents)</text>
+
+  <!-- Col 4: NATS JetStream + DLQ -->
+  <rect x="984" y="272" width="414" height="96" class="card-amber" />
+  <text x="998" y="295" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">NATS JetStream + Dead-Letter Queue</text>
+  <text x="998" y="315" class="mono" font-size="10.5" fill="#fde68a">Stream: COMMERCE_ORDERS (commerce.order.completed.v1)</text>
+  <text x="998" y="333" class="sans" font-size="11" fill="#cbd5e1">• Broker Nats-Msg-Id dedup + W3C traceparent header propagation</text>
+  <text x="998" y="351" class="mono" font-size="10.5" fill="#fbbf24">Poison pills / MaxDeliver(4) -&gt; commerce.order.dlq.v1</text>
+
+  <!-- Col 4: S3 / CDN Object Depot -->
+  <rect x="984" y="384" width="414" height="86" class="card-emerald" />
+  <text x="998" y="407" class="sans" font-size="13.5" font-weight="700" fill="#f8fafc">S3 / CDN Object Storage (Off-Cluster Binary Plane)</text>
+  <text x="998" y="426" class="mono" font-size="10.5" fill="#6ee7b7">Bucket: depot-chunks · Key: chunks/&lt;aa&gt;/&lt;chunk_sha256&gt;.zst</text>
+  <text x="998" y="445" class="sans" font-size="11" fill="#cbd5e1">• Immutable Zstd-compressed FastCDC chunks; KMS encrypted in cloud</text>
+  <text x="998" y="461" class="mono" font-size="10" fill="#34d399">0 binary payload bytes traverse Envoy Gateway or Go pods</text>
+
+  <!-- Col 4: Unified OTel Stack -->
+  <rect x="984" y="484" width="414" height="62" class="card" />
+  <text x="998" y="506" class="sans" font-size="13" font-weight="700" fill="#f8fafc">Unified Observability (depotgrid-obs)</text>
+  <text x="998" y="524" class="mono" font-size="10" fill="#67e8f9">OTel Collector -&gt; Tempo · Prometheus :8590 · Grafana :8591</text>
+  <text x="998" y="540" class="mono" font-size="10" fill="#94a3b8">slog JSON trace_id + multi-window 14.4x / 6x SLO burn-rate alerts</text>
+
+  <!-- BAND 1 ARROWS (Orthogonal, zero text collisions) -->
+  <!-- Browser -> Envoy Gateway -->
+  <line x1="258" y1="204" x2="308" y2="204" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)" />
+  <text x="263" y="196" class="mono" font-size="9.5" fill="#67e8f9">HTTP/SSE</text>
+
+  <!-- depotctl -> Envoy Gateway (Connect-RPC control calls) -->
+  <path d="M 258 362 L 284 362 L 284 242 L 308 242" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+  <text x="261" y="354" class="mono" font-size="9" fill="#67e8f9">RPC</text>
+
+  <!-- Envoy Gateway <-> web-bff -->
+  <line x1="434" y1="276" x2="434" y2="290" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)" />
+
+  <!-- web-bff -> Redis -->
+  <line x1="434" y1="450" x2="434" y2="462" stroke="#e879f9" stroke-width="1.8" marker-end="url(#arrowFuchsia)" />
+
+  <!-- web-bff -> catalog-pricing -->
+  <path d="M 556 330 L 584 330 L 584 198 L 612 198" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+
+  <!-- Envoy Gateway weighted HTTPRoutes -> commerce-ledger & depot-service -->
+  <path d="M 556 212 L 596 212 L 596 334 L 612 334" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+  <path d="M 596 334 L 596 468 L 612 468" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+
+  <!-- commerce-ledger -> catalog-pricing (ResolveCartPrices) -->
+  <line x1="767" y1="272" x2="767" y2="260" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#arrowCyan)" />
+
+  <!-- Services -> PostgreSQL -->
+  <line x1="918" y1="192" x2="980" y2="192" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+  <path d="M 918 308 L 950 308 L 950 212 L 980 212" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+  <path d="M 918 446 L 962 446 L 962 232 L 980 232" fill="none" stroke="#22d3ee" stroke-width="1.8" marker-end="url(#arrowCyan)" />
+
+  <!-- commerce-ledger outbox -> NATS JetStream -> depot-service -->
+  <line x1="918" y1="336" x2="980" y2="336" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrowAmber)" />
+  <path d="M 984 352 L 938 352 L 938 474 L 922 474" fill="none" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrowAmber)" />
+
+  <!-- Services -> OTel -->
+  <path d="M 918 508 L 980 508" fill="none" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#arrowAmber)" />
+
+  <!-- Dedicated Off-Cluster Binary Data Plane Lane: depotctl <-> S3 Object Storage -->
+  <path d="M 151 526 L 151 566 L 1408 566 L 1408 427 L 1402 427" fill="none" stroke="#34d399" stroke-width="2.5" stroke-dasharray="7 4" marker-end="url(#arrowEmerald)" />
+  <rect x="420" y="553" width="600" height="22" rx="5" fill="#064e3b" stroke="#059669" stroke-width="1" />
+  <text x="720" y="568" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#a7f3d0">DIRECT PRE-SIGNED HTTPS PUT / GET (ZSTD FASTCDC CHUNKS · OFF-CLUSTER DATA PLANE)</text>
+
+
+  <!-- ======================================================================= -->
+  <!-- BAND 2: CLOSED-LOOP GITOPS DELIVERY, ROLLOUTS & DAY-2 RECOVERY FLOWS    -->
+  <!-- ======================================================================= -->
+  <rect x="24" y="600" width="1392" height="422" class="band" />
+  <rect x="25" y="601" width="1390" height="34" rx="13" fill="url(#bandHeaderFuchsia)" />
+  <text x="44" y="623" class="mono" font-size="12" font-weight="700" fill="#f0abfc" letter-spacing="0.8">2. CLOSED-LOOP GITOPS RELEASE PIPELINE, PROGRESSIVE DELIVERY &amp; AUTOMATED SELF-HEALING WORKFLOWS</text>
+  <text x="1396" y="623" text-anchor="end" class="mono" font-size="11" fill="#cbd5e1">Zero CI kubectl apply · 5 Executable make drill-* Suites</text>
+
+  <!-- 6-Stage Horizontal Pipeline (y = 652..792) -->
+  <!-- Stage 1 -->
+  <rect x="44" y="652" width="198" height="138" class="card" />
+  <text x="58" y="674" class="mono" font-size="11" font-weight="700" fill="#e879f9">01 · CI GATES</text>
+  <text x="58" y="693" class="sans" font-size="12.5" font-weight="700" fill="#f8fafc">Verify &amp; Lint</text>
+  <text x="58" y="713" class="sans" font-size="10.5" fill="#cbd5e1">• 500-line ceiling check</text>
+  <text x="58" y="730" class="sans" font-size="10.5" fill="#cbd5e1">• sql-expand-lint (0 SELECT *)</text>
+  <text x="58" y="747" class="sans" font-size="10.5" fill="#cbd5e1">• buf breaking + go test -race</text>
+  <text x="58" y="764" class="sans" font-size="10.5" fill="#cbd5e1">• Vitest + tofu + kubeconform</text>
+
+  <line x1="242" y1="721" x2="268" y2="721" stroke="#e879f9" stroke-width="2" marker-end="url(#arrowFuchsia)" />
+
+  <!-- Stage 2 -->
+  <rect x="272" y="652" width="198" height="138" class="card-fuchsia" />
+  <text x="286" y="674" class="mono" font-size="11" font-weight="700" fill="#f0abfc">02 · SUPPLY CHAIN</text>
+  <text x="286" y="693" class="sans" font-size="12.5" font-weight="700" fill="#f8fafc">Build, SBOM &amp; Sign</text>
+  <text x="286" y="713" class="sans" font-size="10.5" fill="#cbd5e1">• Distroless static @sha256</text>
+  <text x="286" y="730" class="sans" font-size="10.5" fill="#cbd5e1">• Syft CycloneDX SBOM</text>
+  <text x="286" y="747" class="sans" font-size="10.5" fill="#cbd5e1">• Trivy CRITICAL/HIGH scan</text>
+  <text x="286" y="764" class="sans" font-size="10.5" fill="#cbd5e1">• Sigstore Cosign + SLSA</text>
+
+  <line x1="470" y1="721" x2="496" y2="721" stroke="#e879f9" stroke-width="2" marker-end="url(#arrowFuchsia)" />
+
+  <!-- Stage 3 -->
+  <rect x="500" y="652" width="198" height="138" class="card" />
+  <text x="514" y="674" class="mono" font-size="11" font-weight="700" fill="#e879f9">03 · GITOPS COMMIT</text>
+  <text x="514" y="693" class="sans" font-size="12.5" font-weight="700" fill="#f8fafc">Immutable Digest PR</text>
+  <text x="514" y="713" class="sans" font-size="10.5" fill="#cbd5e1">• bump-gitops-digest.sh</text>
+  <text x="514" y="730" class="sans" font-size="10.5" fill="#cbd5e1">• Updates kustomization.yaml</text>
+  <text x="514" y="747" class="sans" font-size="10.5" fill="#cbd5e1">• No cluster credentials in CI</text>
+  <text x="514" y="764" class="mono" font-size="10" fill="#67e8f9">gitops/clusters/&lt;env&gt;/</text>
+
+  <line x1="698" y1="721" x2="724" y2="721" stroke="#e879f9" stroke-width="2" marker-end="url(#arrowFuchsia)" />
+
+  <!-- Stage 4 -->
+  <rect x="728" y="652" width="206" height="138" class="card-fuchsia" />
+  <text x="742" y="674" class="mono" font-size="11" font-weight="700" fill="#f0abfc">04 · PULL &amp; ADMISSION</text>
+  <text x="742" y="693" class="sans" font-size="12.5" font-weight="700" fill="#f8fafc">Flux + Kyverno Gate</text>
+  <text x="742" y="713" class="sans" font-size="10.5" fill="#cbd5e1">• Flux pulls Git Smart HTTP</text>
+  <text x="742" y="730" class="sans" font-size="10.5" fill="#cbd5e1">• Kyverno verifies Cosign sig</text>
+  <text x="742" y="747" class="sans" font-size="10.5" fill="#cbd5e1">• Blocks :latest &amp; root UID 0</text>
+  <text x="742" y="764" class="mono" font-size="10" fill="#f0abfc">make drill-policy-gate</text>
+
+  <line x1="934" y1="721" x2="960" y2="721" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)" />
+
+  <!-- Stage 5 -->
+  <rect x="964" y="652" width="212" height="138" class="card-cyan" />
+  <text x="978" y="674" class="mono" font-size="11" font-weight="700" fill="#67e8f9">05 · ARGO ROLLOUTS</text>
+  <text x="978" y="693" class="sans" font-size="12.5" font-weight="700" fill="#f8fafc">Blue/Green &amp; Canary</text>
+  <text x="978" y="713" class="sans" font-size="10.5" fill="#cbd5e1">• web-bff: :8581 smoke gate</text>
+  <text x="988" y="728" class="mono" font-size="9.5" fill="#94a3b8">-&gt; :8580 cutover (300s standby)</text>
+  <text x="978" y="747" class="sans" font-size="10.5" fill="#cbd5e1">• commerce/depot: 5%-&gt;25%-&gt;100%</text>
+  <text x="978" y="764" class="mono" font-size="10" fill="#67e8f9">make drill-bluegreen</text>
+
+  <line x1="1176" y1="721" x2="1202" y2="721" stroke="#34d399" stroke-width="2" marker-end="url(#arrowEmerald)" />
+
+  <!-- Stage 6 -->
+  <rect x="1206" y="652" width="192" height="138" class="card-emerald" />
+  <text x="1220" y="674" class="mono" font-size="11" font-weight="700" fill="#6ee7b7">06 · RELEASE &amp; DRAIN</text>
+  <text x="1220" y="693" class="sans" font-size="12.5" font-weight="700" fill="#f8fafc">Decoupled Flagging</text>
+  <text x="1220" y="713" class="sans" font-size="10.5" fill="#cbd5e1">• OpenFeature dark launches</text>
+  <text x="1220" y="730" class="sans" font-size="10.5" fill="#cbd5e1">• Cohort header targeting</text>
+  <text x="1220" y="747" class="sans" font-size="10.5" fill="#cbd5e1">• PDB + SIGTERM zero-drop</text>
+  <text x="1220" y="764" class="mono" font-size="10" fill="#6ee7b7">100% live checkout SLO</text>
+
+  <!-- Closed-Loop Feedback Arrow from Stage 5/6 into SLO Rollback Card -->
+  <path d="M 1070 790 L 1070 814 L 260 814 L 260 834" fill="none" stroke="#fbbf24" stroke-width="2" stroke-dasharray="6 3" marker-end="url(#arrowAmber)" />
+  <rect x="488" y="803" width="380" height="20" rx="4" fill="#1f1608" stroke="#d97706" stroke-width="1" />
+  <text x="500" y="817" class="mono" font-size="10" font-weight="700" fill="#fde68a">LIVE PROMETHEUS ANALYSISRUN FEEDBACK LOOP (EVERY 15S)</text>
+
+  <!-- Bottom Row: 3 Automated Self-Healing & Day-2 Lifecycle Cards (y = 838..1004) -->
+  <!-- Loop A -->
+  <rect x="44" y="838" width="428" height="164" class="card-amber" />
+  <text x="60" y="862" class="mono" font-size="11" font-weight="700" fill="#fbbf24">LOOP A · METRIC-DRIVEN CANARY AUTO-ROLLBACK</text>
+  <text x="60" y="882" class="sans" font-size="13" font-weight="700" fill="#f8fafc">Multi-Window 14.4x SLO Burn-Rate Gate</text>
+  <text x="60" y="903" class="sans" font-size="11" fill="#cbd5e1">• Evaluates 4 Prometheus SLIs at 5% Envoy Gateway canary weight:</text>
+  <text x="70" y="921" class="mono" font-size="10" fill="#fde68a">error_ratio &lt; 0.5% · p99 &lt; 250ms · imbalance == 0 · lag &lt; 15s</text>
+  <text x="60" y="941" class="sans" font-size="11" fill="#cbd5e1">• Breach aborts Rollout automatically, resets HTTPRoute to 100% Stable,</text>
+  <text x="70" y="957" class="sans" font-size="11" fill="#cbd5e1">and scales down faulty canary pods in 5s without human intervention.</text>
+  <text x="60" y="984" class="mono" font-size="10.5" font-weight="700" fill="#fbbf24">Verified by: make drill-bad-canary</text>
+
+  <!-- Loop B -->
+  <rect x="496" y="838" width="444" height="164" class="card-cyan" />
+  <text x="512" y="862" class="mono" font-size="11" font-weight="700" fill="#22d3ee">LOOP B · FLASH-SALE SHEDDING &amp; EXPAND-CONTRACT SQL</text>
+  <text x="512" y="882" class="sans" font-size="13" font-weight="700" fill="#f8fafc">Graceful Widget Degradation &amp; v1/v2 DB Coexistence</text>
+  <text x="512" y="903" class="sans" font-size="11" fill="#cbd5e1">• Enrichment latency &gt; 120ms trips per-widget breakers (X-Depot-Shed-Flags),</text>
+  <text x="522" y="919" class="sans" font-size="11" fill="#cbd5e1">protecting core catalog browsing (p95 &lt; 5ms) and checkout commits.</text>
+  <text x="512" y="939" class="sans" font-size="11" fill="#cbd5e1">• PR A applies additive migrations/expand/004 with v1/v2 dual-write trigger;</text>
+  <text x="522" y="955" class="sans" font-size="11" fill="#cbd5e1">PR B applies migrations/contract/004 only after v1 pods drain to zero.</text>
+  <text x="512" y="984" class="mono" font-size="10.5" font-weight="700" fill="#67e8f9">Verified by: make drill-flash-sale &amp; TestExpandContractV1V2Compat</text>
+
+  <!-- Loop C -->
+  <rect x="964" y="838" width="434" height="164" class="card-emerald" />
+  <text x="980" y="862" class="mono" font-size="11" font-weight="700" fill="#34d399">LOOP C · ED25519 KEY ROTATION &amp; DLQ RECOVERY</text>
+  <text x="980" y="882" class="sans" font-size="13" font-weight="700" fill="#f8fafc">Zero-Drop Signing Overlap &amp; Poison-Pill Isolation</text>
+  <text x="980" y="903" class="sans" font-size="11" fill="#cbd5e1">• RotateSigningKey moves k1 -&gt; grace (24h) and activates k2: new builds</text>
+  <text x="990" y="919" class="sans" font-size="11" fill="#cbd5e1">require k2 while active depotctl sync sessions still verify k1 until retired.</text>
+  <text x="980" y="939" class="sans" font-size="11" fill="#cbd5e1">• Corrupt order events route straight to commerce.order.dlq.v1 without</text>
+  <text x="990" y="955" class="sans" font-size="11" fill="#cbd5e1">blocking subsequent grants; repaired payloads replay via depotctl.</text>
+  <text x="980" y="984" class="mono" font-size="10.5" font-weight="700" fill="#6ee7b7">Verified by: make drill-key-and-dlq</text>
+</svg>

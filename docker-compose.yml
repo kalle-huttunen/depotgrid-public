@@ -1,0 +1,173 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: depotgrid-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-depotgrid}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_compose_only}
+      POSTGRES_DB: ${POSTGRES_DB:-depotgrid}
+    ports:
+      - "127.0.0.1:5436:5432"
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=80"]
+    mem_limit: 160m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U depotgrid -d depotgrid"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: depotgrid-redis
+    ports:
+      - "127.0.0.1:6381:6379"
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: depotgrid-nats
+    ports:
+      - "127.0.0.1:8522:4222"
+    command: ["-js", "-m", "8222", "-sd", "/tmp/nats-js"]
+    mem_limit: 96m
+
+  minio:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    container_name: depotgrid-minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-depotgrid_local}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-local_compose_only}
+    ports:
+      - "127.0.0.1:8510:9000"
+      - "127.0.0.1:8511:9001"
+    command: ["server", "/data", "--console-address", ":9001"]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || wget -qO- http://127.0.0.1:9000/minio/health/live >/dev/null"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+
+  catalog-pricing:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_BIN: catalog-pricing
+        SERVICE_PATH: ./services/catalog-pricing/cmd/server
+    container_name: depotgrid-catalog-pricing
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVICE_NAME: catalog-pricing
+      SERVICE_VERSION: ${SERVICE_VERSION:-v1.1.0}
+      DEPLOYMENT_TRACK: stable
+      SCHEMA_PHASE: ${SCHEMA_PHASE:-expand-004}
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: postgres://depotgrid:local_compose_only@postgres:5432/depotgrid?sslmode=disable
+      REDIS_ADDR: redis:6379
+    ports:
+      - "127.0.0.1:8501:8080"
+    mem_limit: 96m
+
+  commerce-ledger:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_BIN: commerce-ledger
+        SERVICE_PATH: ./services/commerce-ledger/cmd/server
+    container_name: depotgrid-commerce-ledger
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      catalog-pricing:
+        condition: service_started
+    environment:
+      SERVICE_NAME: commerce-ledger
+      SERVICE_VERSION: ${SERVICE_VERSION:-v1.1.0}
+      DEPLOYMENT_TRACK: stable
+      SCHEMA_PHASE: ${SCHEMA_PHASE:-expand-004}
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: postgres://depotgrid:local_compose_only@postgres:5432/depotgrid?sslmode=disable
+      NATS_URL: nats://nats:4222
+      CATALOG_RPC_URL: http://catalog-pricing:8080
+      PSP_FAILURE_RATIO: ${PSP_FAILURE_RATIO:-0.0}
+      PSP_LATENCY_MS: ${PSP_LATENCY_MS:-15}
+    ports:
+      - "127.0.0.1:8502:8080"
+    mem_limit: 96m
+
+  depot-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_BIN: depot-service
+        SERVICE_PATH: ./services/depot-service/cmd/server
+    container_name: depotgrid-depot-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      minio:
+        condition: service_healthy
+    environment:
+      SERVICE_NAME: depot-service
+      SERVICE_VERSION: ${SERVICE_VERSION:-v1.1.0}
+      DEPLOYMENT_TRACK: stable
+      SCHEMA_PHASE: ${SCHEMA_PHASE:-expand-004}
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: postgres://depotgrid:local_compose_only@postgres:5432/depotgrid?sslmode=disable
+      NATS_URL: nats://nats:4222
+      MINIO_ENDPOINT: minio:9000
+      MINIO_PUBLIC_ENDPOINT: http://127.0.0.1:8510
+      MINIO_BUCKET: depot-chunks
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-depotgrid_local}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-local_compose_only}
+    ports:
+      - "127.0.0.1:8503:8080"
+    mem_limit: 96m
+
+  web-bff:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_BIN: web-bff
+        SERVICE_PATH: ./services/web-bff/cmd/server
+    container_name: depotgrid-web-bff
+    depends_on:
+      redis:
+        condition: service_healthy
+      catalog-pricing:
+        condition: service_started
+      commerce-ledger:
+        condition: service_started
+      depot-service:
+        condition: service_started
+    environment:
+      SERVICE_NAME: web-bff
+      SERVICE_VERSION: ${SERVICE_VERSION:-v1.1.0}
+      DEPLOYMENT_TRACK: ${DEPLOYMENT_TRACK:-blue}
+      SCHEMA_PHASE: ${SCHEMA_PHASE:-expand-004}
+      HTTP_ADDR: ":8080"
+      REDIS_ADDR: redis:6379
+      CATALOG_RPC_URL: http://catalog-pricing:8080
+      COMMERCE_RPC_URL: http://commerce-ledger:8080
+      DEPOT_RPC_URL: http://depot-service:8080
+    ports:
+      - "127.0.0.1:8500:8080"
+    mem_limit: 96m

@@ -1,0 +1,28 @@
+# Local environment and runtime cluster artifacts
+.env
+.env.local
+.local-cluster/
+
+# Go build and coverage outputs
+bin/
+dist/
+coverage.out
+*.test
+*.prof
+
+# Frontend dependencies and build artifacts
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo
+web/playwright-report/
+web/test-results/
+
+# OpenTofu local state and providers
+infra/opentofu/.terraform/
+infra/opentofu/*.tfstate*
+infra/opentofu/.terraform.lock.hcl
+
+# Editor and OS files
+.DS_Store
+*.swp
+*~

@@ -1,0 +1,119 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-and-mutable-tags
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: require-immutable-sha256-digest
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid workloads must reference container images by immutable @sha256 digest (mutable tags such as :latest are rejected)."
+        pattern:
+          spec:
+            containers:
+              - image: "*@sha256:*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-nonroot-distroless-posture
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: check-nonroot-uid-65532
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid containers must run as non-root UID 65532 with privilege escalation disabled."
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 65532
+                  allowPrivilegeEscalation: false
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-readonly-rootfs
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: check-readonly-root-filesystem
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+      validate:
+        message: "DepotGrid containers must declare readOnlyRootFilesystem: true."
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  readOnlyRootFilesystem: true
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-probes-and-resource-limits
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: check-limits-and-health-probes
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - depotgrid
+              selector:
+                matchLabels:
+                  app.kubernetes.io/part-of: depotgrid-app
+                  depotgrid.io/workload-kind: service
+      validate:
+        message: "DepotGrid service pods must declare CPU/memory requests, memory limits, livenessProbe, and readinessProbe."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    memory: "?*"
+                livenessProbe:
+                  httpGet:
+                    path: "/health/live"
+                readinessProbe:
+                  httpGet:
+                    path: "/health/ready"

@@ -1,0 +1,10 @@
+.git
+.local-cluster
+bin
+dist
+web/node_modules
+web/dist
+web/playwright-report
+web/test-results
+docs/screenshots
+infra/opentofu/.terraform

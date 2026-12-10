@@ -1,0 +1,134 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: depotgrid-proxy-config
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        name: depotgrid-envoy-svc
+        type: LoadBalancer
+      envoyDeployment:
+        container:
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 180Mi
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: depotgrid-envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: depotgrid-proxy-config
+    namespace: envoy-gateway-system
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: depotgrid-gateway
+  namespace: depotgrid
+spec:
+  gatewayClassName: depotgrid-envoy
+  listeners:
+    - name: live
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: preview
+      protocol: HTTP
+      port: 8081
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: commerce-ledger-route
+  namespace: depotgrid
+spec:
+  parentRefs:
+    - name: depotgrid-gateway
+      sectionName: live
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /depotgrid.v1.CommerceService/
+      backendRefs:
+        - name: commerce-ledger-stable
+          port: 8080
+          weight: 100
+        - name: commerce-ledger-canary
+          port: 8080
+          weight: 0
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: depot-service-route
+  namespace: depotgrid
+spec:
+  parentRefs:
+    - name: depotgrid-gateway
+      sectionName: live
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /depotgrid.v1.DepotService/
+      backendRefs:
+        - name: depot-service-stable
+          port: 8080
+          weight: 100
+        - name: depot-service-canary
+          port: 8080
+          weight: 0
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-bff-live-route
+  namespace: depotgrid
+spec:
+  parentRefs:
+    - name: depotgrid-gateway
+      sectionName: live
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web-bff-live
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-bff-preview-route
+  namespace: depotgrid
+spec:
+  parentRefs:
+    - name: depotgrid-gateway
+      sectionName: preview
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web-bff-preview
+          port: 8080

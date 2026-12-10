@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - backing-stores.yaml
+  - catalog-pricing.yaml
+  - commerce-ledger-rollout.yaml
+  - depot-service-rollout.yaml
+  - web-bff-rollout.yaml
+  - analysis-templates.yaml
+  - gateway-routes.yaml
+  - network-policies.yaml
+  - keda-pdb.yaml

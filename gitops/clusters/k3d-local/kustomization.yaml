@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../apps/base
+  - resource-caps.yaml
+images:
+  - name: localhost:8550/depotgrid/catalog-pricing
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: localhost:8550/depotgrid/commerce-ledger
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: localhost:8550/depotgrid/depot-service
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: localhost:8550/depotgrid/web-bff
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

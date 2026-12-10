@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package depotgrid.v1;
+
+option go_package = "depotgrid/gen/go/depotgrid/v1;depotgridv1";
+
+message ChunkMeta {
+  string chunk_sha256 = 1;
+  string compressed_sha256 = 2;
+  int64 uncompressed_bytes = 3;
+  int64 compressed_bytes = 4;
+}
+
+message ManifestFileChunk {
+  string chunk_sha256 = 1;
+  string compressed_sha256 = 2;
+  int64 offset_bytes = 3;
+  int64 uncompressed_bytes = 4;
+  int64 compressed_bytes = 5;
+}
+
+message ManifestFileEntry {
+  string relative_path = 1;
+  int64 size_bytes = 2;
+  string file_sha256 = 3;
+  uint32 mode = 4;
+  repeated ManifestFileChunk chunks = 5;
+}
+
+message BuildManifest {
+  string game_id = 1;
+  string channel = 2;
+  string build_version = 3;
+  string signing_key_id = 4;
+  int64 total_bytes = 5;
+  int32 chunk_count = 6;
+  int64 created_at_unix_ms = 7;
+  repeated ManifestFileEntry files = 8;
+}
+
+message PresignedChunkUpload {
+  string chunk_sha256 = 1;
+  string compressed_sha256 = 2;
+  string put_url = 3;
+  string object_key = 4;
+}
+
+message PresignedChunkDownload {
+  string chunk_sha256 = 1;
+  string compressed_sha256 = 2;
+  int64 uncompressed_bytes = 3;
+  int64 compressed_bytes = 4;
+  string get_url = 5;
+}
+
+message SigningKeyInfo {
+  string key_id = 1;
+  string public_key_hex = 2;
+  string status = 3;
+  int64 activated_at_unix_ms = 4;
+  int64 grace_until_unix_ms = 5;
+  int64 retired_at_unix_ms = 6;
+}
+
+message Entitlement {
+  string account_id = 1;
+  string game_id = 2;
+  string source_order_id = 3;
+  int64 granted_at_unix_ms = 4;
+  string latest_build_version = 5;
+  string latest_signing_key_id = 6;
+  int64 latest_total_bytes = 7;
+  int32 latest_chunk_count = 8;
+}
+
+message ListEntitlementsRequest {
+  string account_id = 1;
+}
+
+message ListEntitlementsResponse {
+  repeated Entitlement entitlements = 1;
+}
+
+message PrepareUploadRequest {
+  string game_id = 1;
+  repeated ChunkMeta chunks = 2;
+}
+
+message PrepareUploadResponse {
+  repeated PresignedChunkUpload required_uploads = 1;
+  int32 deduplicated_chunks = 2;
+  int64 deduplicated_bytes = 3;
+}
+
+message PublishBuildRequest {
+  BuildManifest manifest = 1;
+  string manifest_canonical_json = 2;
+  string signature_hex = 3;
+}
+
+message PublishBuildResponse {
+  string build_id = 1;
+  string manifest_sha256 = 2;
+  int64 published_at_unix_ms = 3;
+}
+
+message GetDownloadPlanRequest {
+  string account_id = 1;
+  string game_id = 2;
+  string channel = 3;
+}
+
+message GetDownloadPlanResponse {
+  BuildManifest manifest = 1;
+  string manifest_canonical_json = 2;
+  string signature_hex = 3;
+  repeated SigningKeyInfo trusted_keys = 4;
+  repeated PresignedChunkDownload chunk_downloads = 5;
+}
+
+message ListSigningKeysRequest {}
+
+message ListSigningKeysResponse {
+  repeated SigningKeyInfo keys = 1;
+}
+
+message RotateSigningKeyRequest {
+  string new_key_id = 1;
+  string new_public_key_hex = 2;
+  int32 grace_seconds = 3;
+  string retire_key_id = 4;
+}
+
+message RotateSigningKeyResponse {
+  repeated SigningKeyInfo keys = 1;
+}
+
+service DepotService {
+  rpc ListEntitlements(ListEntitlementsRequest) returns (ListEntitlementsResponse);
+  rpc PrepareUpload(PrepareUploadRequest) returns (PrepareUploadResponse);
+  rpc PublishBuild(PublishBuildRequest) returns (PublishBuildResponse);
+  rpc GetDownloadPlan(GetDownloadPlanRequest) returns (GetDownloadPlanResponse);
+  rpc ListSigningKeys(ListSigningKeysRequest) returns (ListSigningKeysResponse);
+  rpc RotateSigningKey(RotateSigningKeyRequest) returns (RotateSigningKeyResponse);
+}
